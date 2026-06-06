@@ -1,0 +1,66 @@
+services:
+
+  # ── Qdrant (vector database) ──────────────────────────────────────────────
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:6333/healthz || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Qdrant init: create rag_documents collection if missing ───────────────
+  qdrant-init:
+    image: curlimages/curl:8.7.1
+    container_name: qdrant-init
+    restart: on-failure:3
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      STATUS=$$(curl -s -o /dev/null -w '%{http_code}'
+        -X PUT http://qdrant:6333/collections/rag_documents
+        -H 'Content-Type: application/json'
+        -d '{"vectors":{"size":768,"distance":"Cosine"}}') &&
+      echo "Qdrant init status: $$STATUS" &&
+      if [ "$$STATUS" = "200" ] || [ "$$STATUS" = "400" ]; then exit 0; else exit 1; fi
+
+  # ── LangGraph FastAPI backend ─────────────────────────────────────────────
+  # n8n (in n8n-platform) reaches this via http://host.docker.internal:8000
+  backend-agent:
+    build:
+      context: ./backend-agent
+      dockerfile: Dockerfile
+    container_name: langgraph-agent
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    env_file: [.env, .env.keys]
+    environment:
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-models/gemini-embedding-001}
+      - EMBEDDING_DIMENSIONS=${EMBEDDING_DIMENSIONS:-768}
+      - QDRANT_URL=http://qdrant:6333
+      - QDRANT_COLLECTION_NAME=${QDRANT_COLLECTION_NAME:-rag_documents}
+      - LANGCHAIN_TRACING_V2=${LANGCHAIN_TRACING_V2:-false}
+      - LANGCHAIN_PROJECT=${LANGCHAIN_PROJECT:-langgraph-rag}
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  qdrant_data:

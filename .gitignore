@@ -1,0 +1,45 @@
+# Environment variables — never commit secrets
+.env.keys
+!.env.keys.example
+
+# Client secrets / credentials
+client_secret*.json
+*_secret*.json
+credentials.json
+service_account*.json
+*.pem
+*.key
+*.p12
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+dist/
+*.egg-info/
+
+# Node
+node_modules/
+
+# Docker volumes / data
+qdrant_storage/
+n8n_data/
+
+# TLS certs (mount into nginx/certs/ at deploy time — never commit)
+nginx/certs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Claude session files
+.claude/
+
+# Sample / test documents (not part of the codebase)
+n8n-workflows/*.pdf
