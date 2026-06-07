@@ -1,22 +1,16 @@
 from typing import TypedDict
 from langgraph.graph import StateGraph, END
 
-from app.nodes import (
-    rewrite_query,
-    retrieve_documents,
-    grade_documents,
-    generate_answer,
-    grade_hallucination,
-    web_search_fallback,
-)
+from app.nodes import resolve_scope, request_clarification, retrieve_documents, generate_answer
 
 
 class RAGState(TypedDict):
     query: str
     session_id: str
-    rewritten_query: str
+    source_id: str                    # empty = no scope, search all documents
+    available_documents: list[dict]   # populated by resolve_scope when source_id is absent
+    needs_clarification: bool         # True when multiple docs exist and no source_id given
     documents: list[dict]
-    documents_relevant: bool
     answer: str
     sources: list[dict]
     grounded: bool
@@ -25,24 +19,21 @@ class RAGState(TypedDict):
 def build_graph() -> StateGraph:
     g = StateGraph(RAGState)
 
-    g.add_node("rewrite_query",       rewrite_query)
-    g.add_node("retrieve",            retrieve_documents)
-    g.add_node("grade_documents",     grade_documents)
-    g.add_node("web_search_fallback", web_search_fallback)
-    g.add_node("generate",            generate_answer)
-    g.add_node("grade_hallucination", grade_hallucination)
+    g.add_node("resolve_scope",        resolve_scope)
+    g.add_node("request_clarification", request_clarification)
+    g.add_node("retrieve",             retrieve_documents)
+    g.add_node("generate",             generate_answer)
 
-    g.set_entry_point("rewrite_query")
-    g.add_edge("rewrite_query", "retrieve")
-    g.add_edge("retrieve",      "grade_documents")
+    g.set_entry_point("resolve_scope")
 
+    # Branch BEFORE retrieval — never let the LLM see context it could use to bypass the check
     g.add_conditional_edges(
-        "grade_documents",
-        lambda s: "generate" if s["documents_relevant"] else "web_search_fallback",
+        "resolve_scope",
+        lambda s: "request_clarification" if s["needs_clarification"] else "retrieve",
     )
 
-    g.add_edge("web_search_fallback", "generate")
-    g.add_edge("generate",            "grade_hallucination")
-    g.add_edge("grade_hallucination", END)
+    g.add_edge("request_clarification", END)
+    g.add_edge("retrieve",              "generate")
+    g.add_edge("generate",              END)
 
     return g.compile()
