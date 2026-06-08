@@ -25,8 +25,19 @@ from langchain.chat_models import init_chat_model
 if not os.getenv("GOOGLE_API_KEY") and os.getenv("GEMINI_API_KEY"):
     os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
 
+# Extra kwargs forwarded to the provider constructor.
+# For google_genai: disable extended "thinking" mode — RAG generation is
+# context extraction, not deep reasoning. Thinking adds 10-25s overhead
+# on analytical queries. Set THINKING_BUDGET=1024 in .env to re-enable.
+_provider = os.getenv("LLM_PROVIDER", "google_genai")
+_extra: dict = {}
+if _provider == "google_genai":
+    _budget = int(os.getenv("THINKING_BUDGET", "0"))
+    _extra["thinking"] = {"thinking_budget": _budget}
+
 llm = init_chat_model(
     model=os.getenv("LLM_MODEL", "gemini-2.5-flash"),
-    model_provider=os.getenv("LLM_PROVIDER", "google_genai"),
+    model_provider=_provider,
     temperature=0,
+    **_extra,
 )

@@ -45,7 +45,8 @@ services:
       - "${BACKEND_PORT:-8000}:8000"
     env_file: [.env, .env.keys]
     environment:
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - LLM_PROVIDER=${LLM_PROVIDER:-google_genai}
+      - LLM_MODEL=${LLM_MODEL:-gemini-2.5-flash}
       - EMBEDDING_MODEL=${EMBEDDING_MODEL:-models/gemini-embedding-001}
       - EMBEDDING_DIMENSIONS=${EMBEDDING_DIMENSIONS:-768}
       - QDRANT_URL=http://qdrant:6333
@@ -58,7 +59,7 @@ services:
       qdrant:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8000/health || exit 1"]
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
       interval: 10s
       timeout: 5s
       retries: 5
