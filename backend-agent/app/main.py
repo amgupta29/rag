@@ -8,8 +8,14 @@ from langchain_core.runnables import RunnableConfig
 
 from app.agent import build_graph
 from app.tools import list_documents
+from app.log_store import init_db, insert_query, fetch_eval_queue, write_eval_result, fetch_all_results
 
 app = FastAPI(title="LangGraph RAG Agent", version="0.1.0")
+
+
+@app.on_event("startup")
+async def startup() -> None:
+    init_db()
 
 _api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
@@ -68,3 +74,50 @@ async def documents() -> list[dict]:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+# ── Eval logging endpoints (used by n8n workflows) ───────────────────────────
+
+class LogQueryRequest(BaseModel):
+    query: str
+    answer: str = ""
+    documents_json: str = "[]"
+    source_id: str = ""
+    session_id: str = ""
+    run_id: str = ""
+    queried_at: str = ""
+
+
+class UpdateEvalRequest(BaseModel):
+    eval_score: float | None = None
+    eval_verdict: str = ""
+    eval_issues: str = ""
+    eval_at: str = ""
+
+
+@app.post("/log-query")
+async def log_query_endpoint(req: LogQueryRequest) -> dict:
+    """Called by n8n proxy sidecar after every live query. No auth required."""
+    row_id = insert_query(req.model_dump())
+    return {"ok": True, "id": row_id}
+
+
+@app.get("/eval-queue")
+async def eval_queue(limit: int = 50) -> list[dict]:
+    """Returns unevaluated query rows for the n8n hourly eval workflow."""
+    return fetch_eval_queue(limit)
+
+
+@app.patch("/eval-result/{row_id}")
+async def update_eval(row_id: str, req: UpdateEvalRequest) -> dict:
+    """Called by n8n eval workflow to write faithfulness score back."""
+    ok = write_eval_result(
+        row_id, req.eval_score, req.eval_verdict, req.eval_issues, req.eval_at
+    )
+    return {"ok": ok}
+
+
+@app.get("/eval-results")
+async def eval_results(limit: int = 200) -> list[dict]:
+    """All query logs with scores — diagnostic endpoint."""
+    return fetch_all_results(limit)

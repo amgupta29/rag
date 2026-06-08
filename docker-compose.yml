@@ -52,6 +52,8 @@ services:
       - QDRANT_COLLECTION_NAME=${QDRANT_COLLECTION_NAME:-rag_documents}
       - LANGCHAIN_TRACING_V2=${LANGCHAIN_TRACING_V2:-false}
       - LANGCHAIN_PROJECT=${LANGCHAIN_PROJECT:-langgraph-rag}
+    volumes:
+      - backend_data:/app/data
     depends_on:
       qdrant:
         condition: service_healthy
@@ -64,3 +66,4 @@ services:
 
 volumes:
   qdrant_data:
+  backend_data:   # persists SQLite query log across container rebuilds
