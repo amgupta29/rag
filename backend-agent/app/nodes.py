@@ -1,14 +1,8 @@
 import os
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 
 from app.tools import vector_search, list_documents
-
-_llm = ChatGoogleGenerativeAI(
-    model=os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
-    temperature=0,
-    google_api_key=os.getenv("GEMINI_API_KEY"),
-)
+from app.llm import llm as _llm
 
 # Module-level — built once, not recreated on every call
 _generate_prompt = ChatPromptTemplate.from_messages([

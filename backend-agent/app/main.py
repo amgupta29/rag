@@ -4,11 +4,15 @@ from fastapi.security import APIKeyHeader
 from pydantic import BaseModel
 from uuid import UUID
 import os
+import json
+import re
 
 from langchain_core.runnables import RunnableConfig
+from langchain_core.messages import HumanMessage
 
 from app.agent import build_graph
 from app.tools import list_documents
+from app.llm import llm as _llm
 from app.log_store import init_db, insert_query, fetch_eval_queue, write_eval_result, fetch_all_results
 from app.dashboard import render_dashboard
 
@@ -123,6 +127,39 @@ async def update_eval(row_id: str, req: UpdateEvalRequest) -> dict:
 async def eval_results(limit: int = 200) -> list[dict]:
     """All query logs with scores — diagnostic endpoint."""
     return fetch_all_results(limit)
+
+
+# ── Faithfulness judge endpoint (called by n8n Workflow B) ───────────────────
+
+class JudgeRequest(BaseModel):
+    prompt: str
+
+
+class JudgeResponse(BaseModel):
+    score: float
+    verdict: str        # PASS | FAIL
+    issues: list[str]
+
+
+@app.post("/judge", response_model=JudgeResponse)
+async def judge(req: JudgeRequest) -> JudgeResponse:
+    """
+    LLM-as-judge for faithfulness scoring.
+    Uses whatever LLM_PROVIDER/LLM_MODEL is configured — fully traced in LangSmith.
+    Called by n8n Faithfulness Evaluator workflow instead of hitting any LLM API directly.
+    """
+    result = await _llm.ainvoke([HumanMessage(content=req.prompt)])
+    raw = result.content if hasattr(result, "content") else str(result)
+    try:
+        match = re.search(r'\{[\s\S]*\}', raw)
+        parsed = json.loads(match.group()) if match else {}
+        return JudgeResponse(
+            score=float(parsed.get("score", 5)),
+            verdict=str(parsed.get("verdict", "FAIL")),
+            issues=list(parsed.get("issues", [])),
+        )
+    except Exception:
+        return JudgeResponse(score=5.0, verdict="FAIL", issues=["Judge response parse failed"])
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
