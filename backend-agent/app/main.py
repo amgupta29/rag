@@ -1,7 +1,10 @@
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel
+from uuid import UUID
 import os
+
+from langchain_core.runnables import RunnableConfig
 
 from app.agent import build_graph
 from app.tools import list_documents
@@ -23,6 +26,7 @@ class QueryRequest(BaseModel):
     session_id: str = ""
     source_id: str = ""       # optional — scopes retrieval to a single document
     user_id: str = "anonymous"
+    run_id: str = ""          # optional — if provided, used as LangSmith trace ID
 
 
 class QueryResponse(BaseModel):
@@ -30,20 +34,28 @@ class QueryResponse(BaseModel):
     sources: list[dict]
     grounded: bool
     session_id: str
+    documents: list[dict] = []   # retrieved chunks — used by eval pipeline for faithfulness scoring
+    run_id: str = ""             # echoed back so callers can link to the LangSmith trace
 
 
 @app.post("/invoke", response_model=QueryResponse, dependencies=[Depends(_verify_key)])
 async def invoke(req: QueryRequest) -> QueryResponse:
-    result = await graph.ainvoke({
-        "query":      req.query,
-        "session_id": req.session_id,
-        "source_id":  req.source_id,
-    })
+    config = RunnableConfig(run_id=UUID(req.run_id)) if req.run_id else None
+    result = await graph.ainvoke(
+        {
+            "query":      req.query,
+            "session_id": req.session_id,
+            "source_id":  req.source_id,
+        },
+        config=config,
+    )
     return QueryResponse(
         answer=result["answer"],
         sources=result.get("sources", []),
         grounded=result.get("grounded", False),
         session_id=req.session_id,
+        documents=result.get("documents", []),
+        run_id=req.run_id,
     )
 
 
