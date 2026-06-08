@@ -1,0 +1,34 @@
+# Roadmap
+
+## Phase 1 — Foundation `Jun 6`
+- n8n ingestion pipeline: PDF → chunk → embed (Gemini) → Qdrant
+- LangGraph backend: 4-node graph (rewrite → retrieve → grade → generate → hallucination check)
+- n8n query proxy webhook
+- Chose Gemini (single key for embeddings + generation), n8n as API gateway, Qdrant over pgvector
+
+## Phase 2 — Performance & Observability `Jun 7`
+- Cut latency 5× (~18s → ~3–5s) by removing 3 of 4 LLM calls; constraints moved into the generate prompt
+- Persistent async HTTP + Qdrant clients (no TCP handshake per request)
+- Added `resolve_scope` node: asks which document when multiple exist and no `source_id` given
+- LangSmith tracing enabled (EU endpoint)
+
+## Phase 3 — Faithfulness Evaluation `Jun 8`
+- `run_id` UUID generated per query in n8n, passed to backend as LangSmith trace ID
+- SQLite query log (`/app/data/query_log.db`) persisted via Docker volume
+- Sidecar logging in Workflow A — logs query + answer + chunks after responding (non-blocking)
+- Hourly Workflow B: fetches unscored rows → Gemini LLM-as-judge (0–10) → writes score back → posts to LangSmith
+- `/dashboard` at `http://localhost:8000/dashboard` — live query log with scores, filter, auto-refresh
+- Fixed `source_id` filter to match by filename or UUID (Qdrant stores UUID; callers pass filenames)
+- Ingestion pipeline designed to be extensible beyond PDF — architecture supports plugging in additional document types (Word, Excel, plain text, web pages) without changes to the retrieval or eval layers
+
+---
+
+## What's Next
+
+| Idea | Why |
+|------|-----|
+| **Answer streaming** | Improve perceived latency on long responses |
+| **Multi-turn memory** | `session_id` is tracked but not used in retrieval yet |
+| **Faithfulness alerting** | Slack/email when avg score drops below threshold |
+| **Re-ingestion deduplication** | Re-uploading a PDF currently creates duplicate chunks |
+| **Broader eval coverage** | Add relevance and completeness scoring alongside faithfulness |
