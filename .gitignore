@@ -41,5 +41,7 @@ Thumbs.db
 # Claude session files
 .claude/
 
-# Sample / test documents (not part of the codebase)
-n8n-workflows/*.pdf
+# Local scratch space — never committed
+# Put test documents, experiments, and local-only files here.
+# The folder exists in the repo as a convention; its contents never are.
+local/
