@@ -37,8 +37,13 @@ async def _embed(text: str) -> list[float]:
 
 async def vector_search(query: str, top_k: int = 5, source_id: str | None = None) -> list[dict]:
     vector = await _embed(query)
+    # Accept either the UUID source_id or the human-readable source_name (filename).
+    # Using `should` (OR) so both "HDFC260568826648.pdf" and the UUID work interchangeably.
     search_filter = (
-        Filter(must=[FieldCondition(key="source_id", match=MatchValue(value=source_id))])
+        Filter(should=[
+            FieldCondition(key="source_id",   match=MatchValue(value=source_id)),
+            FieldCondition(key="source_name", match=MatchValue(value=source_id)),
+        ])
         if source_id else None
     )
     hits = await _qdrant.search(
