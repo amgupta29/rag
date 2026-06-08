@@ -1,11 +1,13 @@
 # LangGraph RAG — Backend
 
-The retrieval-augmented generation backend for the n8n local automation platform.
+Retrieval-augmented generation backend for the n8n local automation platform, with live faithfulness evaluation and a built-in query log dashboard.
 
 - **n8n** (running in `n8n-platform`) handles document ingestion and the user-facing query webhook
-- **LangGraph / FastAPI** (`backend-agent`) handles the retrieval reasoning loop — query rewrite → retrieve → grade → generate → hallucination check
+- **LangGraph / FastAPI** (`backend-agent`) handles retrieval and answer generation
 - **Qdrant** stores 768-dimensional vector embeddings
 - **Gemini** provides embeddings (`gemini-embedding-001`) and LLM responses (`gemini-2.5-flash`)
+- **SQLite** persists every live query and its faithfulness score inside the backend container
+- **LangSmith** receives per-query faithfulness feedback linked by `run_id`
 
 ---
 
@@ -14,22 +16,33 @@ The retrieval-augmented generation backend for the n8n local automation platform
 ```
 n8n-platform (your local n8n instance)
 │
-├── POST /webhook/ingest-pdf   ← ingestion-pipeline-upload workflow
+├── POST /webhook/ingest-pdf          ← ingestion-pipeline-upload workflow
 │       extract PDF → chunk → embed (Gemini) → upsert to Qdrant
 │
-└── POST /webhook/rag/query    ← production-rag workflow
-        validate → call backend-agent
-                        │
-                        ▼
-              http://host.docker.internal:8000/invoke
-              (LangGraph: rewrite → retrieve → grade → generate)
-                        │
-                        ▼
-              http://host.docker.internal:6333   ← Qdrant
-```
+└── POST /webhook/rag/query           ← RAG Query Proxy workflow (A)
+        │
+        ├── generate run_id (UUID)
+        ├── POST http://host.docker.internal:8000/invoke
+        │       (LangGraph: retrieve → generate)
+        │            │
+        │            └── Qdrant (http://host.docker.internal:6333)
+        │
+        ├── Respond to user  ← response sent here, no latency impact below
+        │
+        └── [sidecar] POST /log-query  → SQLite query_log table
+                      stores query + answer + chunks + run_id
 
-This repo provides **only** the backend services (Qdrant + LangGraph FastAPI).
-The n8n workflows live in `n8n-platform/n8n-workflows/` and run on the shared n8n instance.
+─── up to 1 hour later ───────────────────────────────────────────────────────
+
+n8n Schedule Trigger                  ← RAG Faithfulness Evaluator workflow (B)
+        │
+        ├── GET /eval-queue           → rows where eval_verdict = ''
+        ├── Loop each row:
+        │     Gemini Flash judge → 0–10 faithfulness score
+        │     PATCH /eval-result/{id} → write score back to SQLite
+        │     POST LangSmith /runs/{run_id}/feedback → pin score to trace
+        └── done
+```
 
 ---
 
@@ -38,6 +51,7 @@ The n8n workflows live in `n8n-platform/n8n-workflows/` and run on the shared n8
 - [Docker](https://docs.docker.com/get-docker/) + Docker Compose v2
 - `n8n-platform` already running (provides n8n + postgres)
 - A [Gemini API key](https://aistudio.google.com/apikey)
+- (Optional) A [LangSmith API key](https://smith.langchain.com/) for trace-linked faithfulness scores
 
 ---
 
@@ -53,6 +67,7 @@ Edit `.env.keys`:
 
 ```bash
 GEMINI_API_KEY=<your-key>
+LANGCHAIN_API_KEY=<your-langsmith-key>   # optional — enables LangSmith feedback
 ```
 
 ### 2. Start the backend services
@@ -61,12 +76,11 @@ GEMINI_API_KEY=<your-key>
 make start
 ```
 
-This starts:
-
 | Service | URL | Notes |
 |---------|-----|-------|
 | LangGraph backend | http://localhost:8000 | FastAPI + LangGraph agent |
 | Qdrant REST | http://localhost:6333 | Vector DB |
+| Query log dashboard | http://localhost:8000/dashboard | Live query + eval viewer |
 
 On first start, `qdrant-init` creates the `rag_documents` collection (768-dim, Cosine). Idempotent on restart.
 
@@ -95,6 +109,92 @@ curl -X POST http://localhost:5678/webhook/rag/query \
   -d '{"query": "What is this document about?"}'
 ```
 
+Every query is automatically logged to the database. Open the dashboard to see it:
+
+```
+http://localhost:8000/dashboard
+```
+
+---
+
+## Dashboard
+
+The backend serves a live query log viewer at **http://localhost:8000/dashboard**.
+
+| Column | Description |
+|--------|-------------|
+| Query | The user's question (truncated) |
+| Answer | The generated answer (truncated) |
+| Score | Faithfulness score 0–10 with visual bar |
+| Verdict | PASS / FAIL / SKIP / Pending |
+| Issues | Gemini's list of unsupported claims |
+| Run ID | Click to copy → paste into LangSmith to find the trace |
+| Queried | When the query was made |
+| Evaluated | When the faithfulness score was written |
+
+Filter buttons at the top let you view All / PASS / FAIL / Pending / SKIP rows. The page auto-refreshes every 60 seconds.
+
+---
+
+## Faithfulness Evaluation
+
+Every live query is scored for hallucination risk automatically, without affecting response latency.
+
+**How it works:**
+
+1. **Workflow A (RAG Query Proxy)** generates a `run_id` UUID before calling the backend. After responding to the user, a sidecar node logs `{query, answer, chunks, run_id}` to the backend's `/log-query` endpoint.
+
+2. **Workflow B (RAG Faithfulness Evaluator)** runs on an hourly schedule. It fetches unscored rows from `/eval-queue`, sends each `(query, context chunks, answer)` triplet to Gemini Flash for faithfulness scoring (0–10), writes the result back via `/eval-result/{id}`, and posts the score to LangSmith as feedback on the exact trace.
+
+**Faithfulness prompt (LLM-as-judge):**
+
+```
+Score faithfulness 0–10. Does the answer contain ONLY claims supported by the context?
+- 10: Every claim is directly in the context
+- 7–9: Mostly faithful, minor paraphrasing
+- 4–6: Some claims vague or unsupported
+- 0–3: Clear fabrications not in context
+
+Reply ONLY with JSON: {"score": <number>, "issues": ["..."], "verdict": "PASS" or "FAIL"}
+```
+
+**LangSmith result:** every trace shows a Feedback panel with the faithfulness score. Filter runs by `faithfulness < 0.7` to find all hallucinated responses.
+
+**The eval workflow is fully pluggable** — disabling or deleting Workflow B has zero effect on the query path. The `run_id` is always generated by Workflow A regardless.
+
+---
+
+## Backend API
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/invoke` | API key | Run a RAG query |
+| `GET` | `/documents` | API key | List indexed documents |
+| `GET` | `/health` | none | Health check |
+| `POST` | `/log-query` | none | Log a query (called by n8n sidecar) |
+| `GET` | `/eval-queue` | none | Fetch unscored rows (called by eval workflow) |
+| `PATCH` | `/eval-result/{id}` | none | Write faithfulness score back |
+| `GET` | `/eval-results` | none | All rows with scores (JSON) |
+| `GET` | `/dashboard` | none | Human-readable query log viewer |
+
+---
+
+## Database
+
+Query logs are stored in a SQLite database persisted via Docker volume at `/app/data/query_log.db`.
+
+```bash
+# Access the live database from your host machine
+docker exec -it langgraph-agent sqlite3 /app/data/query_log.db
+
+# Useful queries
+SELECT query, eval_score, eval_verdict FROM query_log ORDER BY queried_at DESC LIMIT 10;
+SELECT eval_verdict, COUNT(*), AVG(eval_score) FROM query_log GROUP BY eval_verdict;
+SELECT * FROM query_log WHERE eval_verdict = 'FAIL';
+```
+
+The volume `backend_data` survives `docker compose down` — data is only lost with `make clean`.
+
 ---
 
 ## Environment Variables
@@ -104,13 +204,14 @@ curl -X POST http://localhost:5678/webhook/rag/query \
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BACKEND_PORT` | `8000` | Host port for LangGraph backend |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | LLM for RAG generation |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | LLM for RAG generation and faithfulness judging |
 | `EMBEDDING_MODEL` | `models/gemini-embedding-001` | Embedding model |
 | `EMBEDDING_DIMENSIONS` | `768` | Must match Qdrant collection |
 | `QDRANT_COLLECTION_NAME` | `rag_documents` | Qdrant collection |
 | `CHUNK_SIZE` | `512` | Words per chunk (ingestion) |
 | `CHUNK_OVERLAP` | `64` | Overlap between chunks |
 | `LANGCHAIN_TRACING_V2` | `false` | Enable LangSmith tracing |
+| `LANGCHAIN_PROJECT` | `langgraph-rag` | LangSmith project name |
 
 ### `.env.keys` (gitignored — never commit)
 
@@ -119,7 +220,24 @@ curl -X POST http://localhost:5678/webhook/rag/query \
 | `GEMINI_API_KEY` | Gemini API key from Google AI Studio |
 | `QDRANT_API_KEY` | Qdrant auth key (blank = no auth) |
 | `LANGGRAPH_API_KEY` | Backend API key (blank = no auth) |
-| `LANGCHAIN_API_KEY` | LangSmith key (only if tracing enabled) |
+| `LANGCHAIN_API_KEY` | LangSmith key — required for faithfulness feedback posting |
+
+---
+
+## n8n Workflows
+
+| Workflow | ID | Trigger | What it does |
+|----------|----|---------|--------------|
+| RAG Query Proxy | `5NlyQXXUJJvhq0hd` | `POST /webhook/rag/query` | Validate → generate `run_id` → call backend → respond → log sidecar |
+| RAG Faithfulness Evaluator | `iCa697vGYTzeiX8f` | Schedule (hourly) | Fetch pending rows → Gemini judge → write score → LangSmith feedback |
+| Ingestion Pipeline | — | `POST /webhook/ingest-pdf` | PDF → chunk → embed → Qdrant |
+
+**n8n credentials required for Workflow B (Faithfulness Evaluator):**
+
+| Credential name | Type | Field | Value |
+|-----------------|------|-------|-------|
+| `Gemini Query Auth` | Query Auth | param name: `key` | `GEMINI_API_KEY` |
+| `LangSmith API Key` | Header Auth | header: `x-api-key` | `LANGCHAIN_API_KEY` |
 
 ---
 
@@ -132,25 +250,7 @@ make restart  # Stop then start
 make logs     # Follow all logs
 make rebuild  # Rebuild and restart backend-agent only
 make status   # Show running containers
-make clean    # ⚠️  Destroy all data (Qdrant vectors)
-```
-
----
-
-## n8n Workflows
-
-The workflow JSON files live in **`n8n-platform/n8n-workflows/`** and are auto-imported into n8n on startup.
-
-| Workflow | Webhook | What it does |
-|----------|---------|--------------|
-| `ingestion-pipeline-upload.json` | `POST /webhook/ingest-pdf` | PDF → chunk → embed → Qdrant |
-| `production-rag.json` | `POST /webhook/rag/query` | Validate → call LangGraph backend |
-
-To update a workflow: edit the JSON in `n8n-platform/n8n-workflows/`, then restart `n8n-setup`:
-
-```bash
-# from n8n-platform directory
-docker compose rm -sf n8n-setup && docker compose up -d n8n-setup
+make clean    # ⚠️  Destroy all data (Qdrant vectors + SQLite query log)
 ```
 
 ---
@@ -184,3 +284,15 @@ docker compose restart qdrant-init
 **`google.auth.exceptions.DefaultCredentialsError`**
 
 `GEMINI_API_KEY` is missing or not loaded. Check `.env.keys` has the key and `backend-agent` has `env_file: [.env, .env.keys]` in `docker-compose.yml`.
+
+**Dashboard shows no rows**
+
+The sidecar logging in Workflow A may have failed silently. Check:
+```bash
+curl http://localhost:8000/eval-queue
+# Also look at n8n execution history for the RAG Query Proxy workflow
+```
+
+**Faithfulness scores not appearing after an hour**
+
+Confirm Workflow B is activated (published) in n8n. Check that `Gemini Query Auth` and `LangSmith API Key` credentials are configured. Check n8n execution logs for Workflow B.
