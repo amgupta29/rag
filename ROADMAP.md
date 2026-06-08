@@ -21,12 +21,20 @@
 - Fixed `source_id` filter to match by filename or UUID (Qdrant stores UUID; callers pass filenames)
 - Ingestion pipeline designed to be extensible beyond PDF — architecture supports plugging in additional document types (Word, Excel, plain text, web pages) without changes to the retrieval or eval layers
 
+## Phase 4 — LLM Abstraction `Jun 8`
+- Extracted `llm.py` as a single source of truth — swap provider with two env vars, no code changes
+- `LLM_PROVIDER` + `LLM_MODEL` in `.env` replace the hardcoded `ChatGoogleGenerativeAI`; supports Gemini, Claude, GPT-4o, Groq out of the box
+- Added `POST /judge` endpoint — faithfulness judge now runs through the backend `_llm` instead of calling Gemini REST directly from n8n
+- All LLM calls (generation + judging) now fully visible in LangSmith traces
+- Embedding model kept separate — changing it is a deploy-time decision requiring full re-ingestion
+
 ---
 
 ## What's Next
 
 | Idea | Why |
 |------|-----|
+| **Production deployment** | Unified Docker Compose, fix `host.docker.internal` for Linux, Caddy for HTTPS, automated credential setup |
 | **Answer streaming** | Improve perceived latency on long responses |
 | **Multi-turn memory** | `session_id` is tracked but not used in retrieval yet |
 | **Faithfulness alerting** | Slack/email when avg score drops below threshold |
