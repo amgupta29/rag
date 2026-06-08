@@ -1,4 +1,5 @@
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Query
+from fastapi.responses import HTMLResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel
 from uuid import UUID
@@ -9,6 +10,7 @@ from langchain_core.runnables import RunnableConfig
 from app.agent import build_graph
 from app.tools import list_documents
 from app.log_store import init_db, insert_query, fetch_eval_queue, write_eval_result, fetch_all_results
+from app.dashboard import render_dashboard
 
 app = FastAPI(title="LangGraph RAG Agent", version="0.1.0")
 
@@ -121,3 +123,16 @@ async def update_eval(row_id: str, req: UpdateEvalRequest) -> dict:
 async def eval_results(limit: int = 200) -> list[dict]:
     """All query logs with scores — diagnostic endpoint."""
     return fetch_all_results(limit)
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+async def dashboard(verdict: str = Query(default="")) -> HTMLResponse:
+    """Human-readable query log viewer with faithfulness scores."""
+    # Normalize the PENDING pseudo-filter (rows with empty verdict)
+    filter_val = verdict if verdict in ("PASS", "FAIL", "SKIP", "PENDING") else ""
+    rows = fetch_all_results(limit=500)
+    if filter_val == "PENDING":
+        rows_to_show = [r for r in rows if not r.get("eval_verdict") or r.get("eval_verdict") == ""]
+    else:
+        rows_to_show = rows
+    return HTMLResponse(content=render_dashboard(rows_to_show, verdict_filter=filter_val))
