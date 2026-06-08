@@ -9,6 +9,14 @@ Retrieval-augmented generation backend for the n8n local automation platform, wi
 - **SQLite** persists every live query and its faithfulness score inside the backend container
 - **LangSmith** receives per-query faithfulness feedback linked by `run_id`
 
+> **Quick links once running:**
+> | UI | URL |
+> |----|-----|
+> | Query log dashboard | http://localhost:8000/dashboard |
+> | FastAPI docs (Swagger) | http://localhost:8000/docs |
+> | Qdrant vector browser | http://localhost:6333/dashboard |
+> | n8n canvas | http://localhost:5678 |
+
 ---
 
 ## Architecture
@@ -23,7 +31,10 @@ n8n-platform (your local n8n instance)
         │
         ├── generate run_id (UUID)
         ├── POST http://host.docker.internal:8000/invoke
-        │       (LangGraph: retrieve → generate)
+        │       (LangGraph: resolve_scope → retrieve → generate)
+        │         resolve_scope:       scope retrieval to source_id if provided
+        │         retrieve_documents:  embed query → Qdrant similarity search
+        │         generate_answer:     Gemini Flash → grounded answer
         │            │
         │            └── Qdrant (http://host.docker.internal:6333)
         │
@@ -109,30 +120,52 @@ curl -X POST http://localhost:5678/webhook/rag/query \
   -d '{"query": "What is this document about?"}'
 ```
 
+Optional fields in the request body:
+
+| Field | Description |
+|-------|-------------|
+| `query` | The user's question (required) |
+| `session_id` | Conversation ID — threads multiple turns together |
+| `source_id` | Scope retrieval to a single ingested document |
+
 Every query is automatically logged to the database. Open the dashboard to see it:
 
 ```
 http://localhost:8000/dashboard
 ```
 
+### 6. Activate the faithfulness evaluator
+
+In n8n (`http://localhost:5678`), open **RAG Faithfulness Evaluator** and click **Activate**. It will run on its hourly schedule and score all logged queries. Make sure the `Gemini Query Auth` and `LangSmith API Key` credentials are configured first (see [n8n Workflows](#n8n-workflows)).
+
 ---
 
 ## Dashboard
 
-The backend serves a live query log viewer at **http://localhost:8000/dashboard**.
+### Query log — http://localhost:8000/dashboard
+
+Live view of every query, its generated answer, and its faithfulness evaluation.
 
 | Column | Description |
 |--------|-------------|
 | Query | The user's question (truncated) |
 | Answer | The generated answer (truncated) |
-| Score | Faithfulness score 0–10 with visual bar |
+| Score | Faithfulness score 0–10 with visual bar (green ≥7, yellow ≥4, red <4) |
 | Verdict | PASS / FAIL / SKIP / Pending |
-| Issues | Gemini's list of unsupported claims |
-| Run ID | Click to copy → paste into LangSmith to find the trace |
+| Issues | Gemini's list of unsupported claims (empty if PASS) |
+| Run ID | Click to copy → paste into LangSmith to find the linked trace |
 | Queried | When the query was made |
 | Evaluated | When the faithfulness score was written |
 
 Filter buttons at the top let you view All / PASS / FAIL / Pending / SKIP rows. The page auto-refreshes every 60 seconds.
+
+### FastAPI Swagger UI — http://localhost:8000/docs
+
+Auto-generated interactive API docs. Useful for testing `/invoke`, browsing the eval queue, or manually patching an eval result without curl.
+
+### Qdrant vector browser — http://localhost:6333/dashboard
+
+Built-in Qdrant UI. Browse the `rag_documents` collection, inspect individual vector payloads, and verify documents were ingested correctly.
 
 ---
 
@@ -208,10 +241,11 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 | `EMBEDDING_MODEL` | `models/gemini-embedding-001` | Embedding model |
 | `EMBEDDING_DIMENSIONS` | `768` | Must match Qdrant collection |
 | `QDRANT_COLLECTION_NAME` | `rag_documents` | Qdrant collection |
-| `CHUNK_SIZE` | `512` | Words per chunk (ingestion) |
-| `CHUNK_OVERLAP` | `64` | Overlap between chunks |
+| `CHUNK_SIZE` | `1024` | Words per chunk (ingestion) |
+| `CHUNK_OVERLAP` | `128` | Overlap between chunks |
 | `LANGCHAIN_TRACING_V2` | `false` | Enable LangSmith tracing |
 | `LANGCHAIN_PROJECT` | `langgraph-rag` | LangSmith project name |
+| `LANGCHAIN_ENDPOINT` | `https://eu.api.smith.langchain.com` | LangSmith regional API — change to `https://api.smith.langchain.com` if using the US instance |
 
 ### `.env.keys` (gitignored — never commit)
 
