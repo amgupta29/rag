@@ -27,6 +27,13 @@ node_modules/
 qdrant_storage/
 n8n_data/
 
+# LangGraph runtime state
+.langgraph_api/
+
+# Sample docs contents (folder tracked, files not)
+sample-docs/*
+!sample-docs/.gitkeep
+
 # TLS certs (mount into nginx/certs/ at deploy time — never commit)
 nginx/certs/
 
