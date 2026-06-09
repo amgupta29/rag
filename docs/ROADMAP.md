@@ -50,6 +50,7 @@
 
 | Idea | Why |
 |------|-----|
+| **v0.2: Remove n8n, move all orchestration into python-backend** | n8n adds operational overhead and splits logic across two systems. v0.2 will be pure LangGraph — ingestion, query proxy, eval pipeline all in-process. Clone this repo as the baseline and build from there. |
 | **RAG quality: query routing + structured extraction** | Analytical queries (counts, totals, closing balance) fail with vector search alone. Fix: classify query intent, route aggregation queries to SQL against structured data extracted at ingestion, semantic queries to vector search as today |
 | **Local LLM support (Ollama)** | Run fully offline on Apple Silicon — `qwen2.5:14b` for generation + judging, `mxbai-embed-large` for embeddings. No data leaves the machine. Requires small `llm.py` update + full re-ingestion for new embedding dimensions |
 | ~~**LangGraph Studio**~~ | ✅ Done in Phase 6 |
