@@ -1,4 +1,4 @@
-# Fixes & Improvements
+# Changelog
 
 Running log of functional issues, root causes, and planned improvements.
 Ordered by discovery date, newest first.
