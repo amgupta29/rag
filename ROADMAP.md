@@ -35,6 +35,9 @@
 | Idea | Why |
 |------|-----|
 | **Production deployment** | Unified Docker Compose, fix `host.docker.internal` for Linux, Caddy for HTTPS, automated credential setup |
+| **RAG quality: query routing + structured extraction** | Analytical queries (counts, totals, closing balance) fail with vector search alone. Fix: classify query intent, route aggregation queries to SQL against structured data extracted at ingestion, semantic queries to vector search as today |
+| **Local LLM support (Ollama)** | Run fully offline on Apple Silicon — `qwen2.5:14b` for generation + judging, `mxbai-embed-large` for embeddings. No data leaves the machine. Requires small `llm.py` update + full re-ingestion for new embedding dimensions |
+| **LangGraph Studio** | Visual graph structure + live node-by-node execution view. Fills the gap LangSmith doesn't cover (non-LLM steps, state transitions). Runs as a desktop app, no extra infrastructure |
 | **Answer streaming** | Improve perceived latency on long responses |
 | **Multi-turn memory** | `session_id` is tracked but not used in retrieval yet |
 | **Faithfulness alerting** | Slack/email when avg score drops below threshold |
