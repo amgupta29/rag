@@ -97,7 +97,7 @@
       "position": [1344, 0],
       "parameters": {
         "method": "PUT",
-        "url": "=http://host.docker.internal:6333/collections/{{ $env.QDRANT_COLLECTION_NAME }}/points?wait=true",
+        "url": "=http://qdrant:6333/collections/{{ $env.QDRANT_COLLECTION_NAME }}/points?wait=true",
         "sendHeaders": true,
         "specifyHeaders": "keypair",
         "headerParameters": {

@@ -11,7 +11,7 @@
 # It auto-fills method, URL, headers, and body.
 # ══════════════════════════════════════════════
 
-curl -X POST http://host.docker.internal:8000/invoke -H "Content-Type: application/json" -d '{"query":"{{ $json.query }}","session_id":"{{ $json.session_id }}","user_id":"{{ $json.user_id }}"}'
+curl -X POST http://backend-agent:8000/invoke -H "Content-Type: application/json" -d '{"query":"{{ $json.query }}","session_id":"{{ $json.session_id }}","user_id":"{{ $json.user_id }}"}'
 
 # ─────────────────────────────────────────────
 

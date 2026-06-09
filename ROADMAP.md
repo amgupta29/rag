@@ -28,13 +28,19 @@
 - All LLM calls (generation + judging) now fully visible in LangSmith traces
 - Embedding model kept separate — changing it is a deploy-time decision requiring full re-ingestion
 
+## Phase 5 — Production Deployment `Jun 9`
+- Replaced `host.docker.internal` with container service names (`backend-agent:8000`, `qdrant:6333`) in all three n8n workflows — works on Linux (DigitalOcean) and macOS identically
+- Added `n8n-shared` Docker network to RAG stack; DO n8n-platform joins the same network — separate stacks, shared reachability
+- `deploy.sh`: creates network if missing, git-pulls, rebuilds RAG stack, optionally starts n8n-platform in one command
+- `scripts/bootstrap-n8n-credentials.sh`: idempotent credential creation via n8n REST API on first boot
+- `infra/do-platform/n8n-platform_v1/.env.example`: canonical secrets reference for the DO n8n stack
+
 ---
 
 ## What's Next
 
 | Idea | Why |
 |------|-----|
-| **Production deployment** | Unified Docker Compose, fix `host.docker.internal` for Linux, Caddy for HTTPS, automated credential setup |
 | **RAG quality: query routing + structured extraction** | Analytical queries (counts, totals, closing balance) fail with vector search alone. Fix: classify query intent, route aggregation queries to SQL against structured data extracted at ingestion, semantic queries to vector search as today |
 | **Local LLM support (Ollama)** | Run fully offline on Apple Silicon — `qwen2.5:14b` for generation + judging, `mxbai-embed-large` for embeddings. No data leaves the machine. Requires small `llm.py` update + full re-ingestion for new embedding dimensions |
 | **LangGraph Studio** | Visual graph structure + live node-by-node execution view. Fills the gap LangSmith doesn't cover (non-LLM steps, state transitions). Runs as a desktop app, no extra infrastructure |

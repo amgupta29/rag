@@ -10,6 +10,7 @@ services:
       - "6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
+    networks: [n8n-shared]
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/6333'"]
       interval: 5s
@@ -24,6 +25,7 @@ services:
     depends_on:
       qdrant:
         condition: service_healthy
+    networks: [n8n-shared]
     entrypoint: ["/bin/sh", "-c"]
     command: >
       STATUS=$$(curl -s -o /dev/null -w '%{http_code}'
@@ -34,7 +36,7 @@ services:
       if [ "$$STATUS" = "200" ] || [ "$$STATUS" = "400" ]; then exit 0; else exit 1; fi
 
   # ── LangGraph FastAPI backend ─────────────────────────────────────────────
-  # n8n (in n8n-platform) reaches this via http://host.docker.internal:8000
+  # n8n (in n8n-platform) reaches this via http://backend-agent:8000 on rag-net
   backend-agent:
     build:
       context: ./backend-agent
@@ -55,6 +57,7 @@ services:
       - LANGCHAIN_PROJECT=${LANGCHAIN_PROJECT:-langgraph-rag}
     volumes:
       - backend_data:/app/data
+    networks: [n8n-shared]
     depends_on:
       qdrant:
         condition: service_healthy
@@ -68,3 +71,7 @@ services:
 volumes:
   qdrant_data:
   backend_data:   # persists SQLite query log across container rebuilds
+
+networks:
+  n8n-shared:
+    name: n8n-shared   # shared with n8n-platform; Docker creates it once, whichever stack starts first

@@ -103,10 +103,10 @@ Configure these in **n8n → Settings → Credentials** before activating the wo
 
 | Workflow | Method | Path | Purpose |
 |----------|--------|------|---------|
-| A | POST | `http://host.docker.internal:8000/invoke` | Run LangGraph RAG |
-| A | POST | `http://host.docker.internal:8000/log-query` | Sidecar: log query to SQLite |
-| B | GET | `http://host.docker.internal:8000/eval-queue` | Fetch unscored rows |
-| B | PATCH | `http://host.docker.internal:8000/eval-result/{id}` | Write score back |
+| A | POST | `http://backend-agent:8000/invoke` | Run LangGraph RAG |
+| A | POST | `http://backend-agent:8000/log-query` | Sidecar: log query to SQLite |
+| B | GET | `http://backend-agent:8000/eval-queue` | Fetch unscored rows |
+| B | PATCH | `http://backend-agent:8000/eval-result/{id}` | Write score back |
 | B | POST | `https://eu.api.smith.langchain.com/api/v1/runs/{run_id}/feedback` | Pin score to LangSmith trace |
 
 ---

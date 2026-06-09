@@ -37,7 +37,7 @@
       "position": [448, 0],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:8000/invoke",
+        "url": "http://backend-agent:8000/invoke",
         "sendHeaders": true,
         "specifyHeaders": "keypair",
         "headerParameters": {

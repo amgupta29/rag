@@ -30,13 +30,13 @@ n8n-platform (your local n8n instance)
 └── POST /webhook/rag/query           ← RAG Query Proxy workflow (A)
         │
         ├── generate run_id (UUID)
-        ├── POST http://host.docker.internal:8000/invoke
+        ├── POST http://backend-agent:8000/invoke
         │       (LangGraph: resolve_scope → retrieve → generate)
         │         resolve_scope:       scope retrieval to source_id if provided
         │         retrieve_documents:  embed query → Qdrant similarity search
         │         generate_answer:     Gemini Flash → grounded answer
         │            │
-        │            └── Qdrant (http://host.docker.internal:6333)
+        │            └── Qdrant (http://qdrant:6333)
         │
         ├── Respond to user  ← response sent here, no latency impact below
         │
@@ -272,6 +272,51 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 |-----------------|------|-------|-------|
 | `Gemini Query Auth` | Query Auth | param name: `key` | `GEMINI_API_KEY` |
 | `LangSmith API Key` | Header Auth | header: `x-api-key` | `LANGCHAIN_API_KEY` |
+
+---
+
+## Production Deployment (DigitalOcean)
+
+The RAG stack and n8n-platform are kept as separate Compose stacks connected by a shared Docker network (`n8n-shared`). This lets n8n reach `backend-agent` and `qdrant` by service name, which works on both Linux (DO) and macOS (Docker Desktop).
+
+### First-time setup
+
+```bash
+# 1. Clone repo on the droplet and copy secrets
+git clone <repo> /opt/langrapgh-rag && cd /opt/langrapgh-rag
+scp .env.keys user@droplet:/opt/langrapgh-rag/.env.keys
+
+# 2. Deploy RAG stack (creates n8n-shared network)
+./deploy.sh
+
+# 3. Deploy n8n-platform (joins n8n-shared)
+./deploy.sh --n8n-dir /opt/n8n-platform_v1
+
+# 4. Bootstrap n8n credentials (run once after n8n owner account is created)
+N8N_URL=http://<droplet-ip>:5678 \
+N8N_USER=admin@example.com \
+N8N_PASS=yourpassword \
+GEMINI_API_KEY=$(grep GEMINI_API_KEY .env.keys | cut -d= -f2) \
+./scripts/bootstrap-n8n-credentials.sh
+```
+
+### Subsequent deploys
+
+```bash
+./deploy.sh                          # RAG stack only (git pull + rebuild)
+./deploy.sh --n8n-dir /opt/n8n-platform_v1   # both stacks
+```
+
+### Network architecture
+
+```
+n8n-shared (Docker network, name: n8n-shared)
+  ├── rag-n8n (n8n-platform)      ← queries backend-agent:8000, qdrant:6333
+  ├── backend-agent (this repo)   ← FastAPI + LangGraph
+  └── qdrant (this repo)          ← vector store
+```
+
+Both stacks define `n8n-shared: name: n8n-shared`. Docker creates the network once — whichever stack starts first owns it, the second joins it.
 
 ---
 
