@@ -5,6 +5,37 @@ Ordered by discovery date, newest first.
 
 ---
 
+## 2026-06-09 — Ingestion: HTML Named Entities Not Decoded in Crawled Text
+
+### What was observed
+Crawled pages containing HTML named entity references (e.g. `&Ouml;`, `&eacute;`,
+`&scaron;`) were stored verbatim rather than as their decoded characters. Text
+like `&Ouml;ppettider` appeared in chunks instead of `Öppettider`, degrading
+embedding quality and retrieval for non-ASCII content.
+
+### Root cause
+The `Crawl & Extract Pages` Code node stripped HTML tags but left named entity
+references intact. Numeric entities (`&#246;`, `&#x00F6;`) were already decoded,
+but the named entity lookup table was missing entirely.
+
+### Fix applied
+Added a `decodeEntities()` function that:
+- Decodes all numeric entities (`&#NNN;` and `&#xHHH;`) via `String.fromCodePoint` — covers all Unicode
+- Decodes the complete HTML 4.01 named entity set (252 entries) via a lookup table using `String.fromCharCode` for ASCII-safe code storage
+
+Coverage after fix: full Latin-1 Supplement (192–255), Latin Extended (`&OElig;`,
+`&Scaron;`, `&Yuml;`, `&fnof;`), complete Greek block, all arrows, full
+mathematical operators block, typographic punctuation, and miscellaneous symbols.
+Any named entity not in the table passes through unchanged (safe fallback).
+
+### Verified
+Crawled the W3Schools HTML entities page post-deploy. Pipeline completed cleanly
+(crawl → chunk → embed → upsert). Spot-checked stored chunk text:
+`&copy;` → ©, `&amp;` → &, `&euro;` → €, `&trade;` → ™ all decoded correctly.
+No raw `&name;` leakage from actual page markup.
+
+---
+
 ## 2026-06-09 — RAG Quality: Low Faithfulness Scores on Structured Documents
 
 ### What was observed
