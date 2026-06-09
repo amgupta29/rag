@@ -4,12 +4,12 @@ from unittest.mock import AsyncMock, patch
 
 @pytest.mark.asyncio
 async def test_rewrite_query_returns_string():
-    from app.nodes import rewrite_query
+    from app.agent.nodes import rewrite_query
 
     mock_response = AsyncMock()
     mock_response.content = "  optimised search query  "
 
-    with patch("app.nodes._llm") as mock_llm:
+    with patch("app.agent.nodes._llm") as mock_llm:
         mock_chain = AsyncMock()
         mock_chain.ainvoke = AsyncMock(return_value=mock_response)
         mock_llm.__or__ = lambda self, other: mock_chain
@@ -22,7 +22,7 @@ async def test_rewrite_query_returns_string():
 
 @pytest.mark.asyncio
 async def test_grade_documents_empty_docs_returns_irrelevant():
-    from app.nodes import grade_documents
+    from app.agent.nodes import grade_documents
 
     result = await grade_documents({"documents": [], "query": "anything"})
     assert result["documents_relevant"] is False
@@ -30,12 +30,12 @@ async def test_grade_documents_empty_docs_returns_irrelevant():
 
 @pytest.mark.asyncio
 async def test_grade_hallucination_yes_path():
-    from app.nodes import grade_hallucination
+    from app.agent.nodes import grade_hallucination
 
     mock_response = AsyncMock()
     mock_response.content = "yes"
 
-    with patch("app.nodes._llm") as mock_llm:
+    with patch("app.agent.nodes._llm") as mock_llm:
         mock_chain = AsyncMock()
         mock_chain.ainvoke = AsyncMock(return_value=mock_response)
         mock_llm.__or__ = lambda self, other: mock_chain

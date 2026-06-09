@@ -41,13 +41,13 @@ echo "  Pulling latest code…"
 git -C "$RAG_DIR" pull --ff-only
 
 echo "  Building and starting containers…"
-docker compose -f "$RAG_DIR/docker-compose.yml" up -d --build
+docker compose -f "$RAG_DIR/infra/docker-compose.yml" up -d --build
 
 echo "  Waiting for backend health check…"
 timeout 60 bash -c \
   'until docker inspect --format="{{.State.Health.Status}}" langgraph-agent 2>/dev/null | grep -q healthy; do sleep 3; done' \
-  && echo "  backend-agent is healthy" \
-  || echo "  WARNING: backend-agent did not become healthy within 60s — check logs"
+  && echo "  python-backend is healthy" \
+  || echo "  WARNING: python-backend did not become healthy within 60s — check logs"
 
 # ── n8n-platform (optional) ──────────────────────────────────────────────────
 if [[ -n "$N8N_DIR" ]]; then

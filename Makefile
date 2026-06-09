@@ -1,4 +1,6 @@
-.PHONY: start stop restart logs import-workflows reimport rebuild status clean
+.PHONY: start stop restart logs import-workflows reimport dev rebuild status clean
+
+COMPOSE := docker compose -f infra/docker-compose.yml
 
 # The n8n container name in n8n-platform (set by container_name: rag-n8n)
 N8N_CONTAINER ?= rag-n8n
@@ -6,7 +8,7 @@ N8N_CONTAINER ?= rag-n8n
 # Start Qdrant + LangGraph backend
 # n8n is managed separately in n8n-platform
 start:
-	docker compose up -d
+	$(COMPOSE) up -d
 	@echo ""
 	@echo "  Backend API  →  http://localhost:$$(grep '^BACKEND_PORT' .env | cut -d= -f2)"
 	@echo "  Qdrant REST  →  http://localhost:6333"
@@ -14,17 +16,14 @@ start:
 	@echo "To import RAG workflows into n8n: make import-workflows"
 
 stop:
-	docker compose down
+	$(COMPOSE) down
 
 restart: stop start
 
 logs:
-	docker compose logs -f
+	$(COMPOSE) logs -f
 
 # ── Workflow management ───────────────────────────────────────────────────
-# Copies workflow JSONs into the running n8n container and imports them.
-# No credentials needed — the container already has DB access.
-# Prerequisite: n8n-platform must be running (docker compose up -d in n8n-platform/).
 import-workflows:
 	@echo "Checking n8n container is running..."
 	@docker inspect $(N8N_CONTAINER) >/dev/null 2>&1 || \
@@ -37,17 +36,21 @@ import-workflows:
 
 reimport: import-workflows
 
+# ── Local dev ────────────────────────────────────────────────────────────
+dev:
+	cd python-backend && set -a && source ../.env && source ../.env.keys && set +a && .venv/bin/python -m langgraph_cli dev
+
 # ── Backend ───────────────────────────────────────────────────────────────
 rebuild:
-	docker compose build backend-agent
-	docker compose up -d --no-deps backend-agent
+	$(COMPOSE) build agent
+	$(COMPOSE) up -d --no-deps agent
 
 # ── Status ────────────────────────────────────────────────────────────────
 status:
-	docker compose ps
+	$(COMPOSE) ps
 
 # ── Teardown (destructive) ────────────────────────────────────────────────
 clean:
-	@echo "⚠️  WARNING: destroys all vector data."
+	@echo "WARNING: destroys all vector data."
 	@printf "Type 'yes' to continue: " && read ans && [ "$$ans" = "yes" ]
-	docker compose down -v --remove-orphans
+	$(COMPOSE) down -v --remove-orphans

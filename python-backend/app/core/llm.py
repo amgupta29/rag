@@ -33,7 +33,7 @@ _provider = os.getenv("LLM_PROVIDER", "google_genai")
 _extra: dict = {}
 if _provider == "google_genai":
     _budget = int(os.getenv("THINKING_BUDGET", "0"))
-    _extra["thinking"] = {"thinking_budget": _budget}
+    _extra["thinking_budget"] = _budget
 
 llm = init_chat_model(
     model=os.getenv("LLM_MODEL", "gemini-2.5-flash"),

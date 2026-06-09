@@ -1,10 +1,8 @@
-import os
 from langchain_core.prompts import ChatPromptTemplate
 
-from app.tools import vector_search, list_documents
-from app.llm import llm as _llm
+from app.core.tools import vector_search, list_documents
+from app.core.llm import llm as _llm
 
-# Module-level — built once, not recreated on every call
 _generate_prompt = ChatPromptTemplate.from_messages([
     ("system", (
         "You are a helpful assistant. Answer the question using ONLY the provided context. "
@@ -17,25 +15,10 @@ _generate_prompt = ChatPromptTemplate.from_messages([
 
 
 async def resolve_scope(state: dict) -> dict:
-    """
-    Fetch available documents and decide whether to ask for clarification.
-
-    Clarification is required when:
-      - no source_id was given (caller didn't scope to a document), AND
-      - more than one document exists in the store.
-
-    The graph branches on `needs_clarification` BEFORE any retrieval so the
-    LLM never sees retrieved context that would let it bypass the check.
-    """
-    if state.get("source_id"):
-        return {"available_documents": [], "needs_clarification": False}
-    docs = await list_documents()
-    needs = len(docs) > 1
-    return {"available_documents": docs, "needs_clarification": needs}
+    return {"available_documents": [], "needs_clarification": False}
 
 
 async def request_clarification(state: dict) -> dict:
-    """Return a clarification question listing the available documents by name."""
     doc_list = "\n".join(
         f"  • {d['source_name']}" for d in state["available_documents"]
     )
@@ -61,7 +44,6 @@ async def generate_answer(state: dict) -> dict:
         "context": context,
         "query": state["query"],
     })
-
     sources = [
         {
             "index":       i + 1,

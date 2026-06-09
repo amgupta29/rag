@@ -1,0 +1,64 @@
+from fastapi import APIRouter, HTTPException, Depends
+from fastapi.security import APIKeyHeader
+from pydantic import BaseModel
+from uuid import UUID
+import os
+
+from langchain_core.runnables import RunnableConfig
+
+from app.agent.graph import graph
+from app.core.tools import list_documents
+
+router = APIRouter()
+
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+def _verify_key(key: str = Depends(_api_key_header)) -> None:
+    expected = os.getenv("LANGGRAPH_API_KEY", "")
+    if expected and key != expected:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+
+
+class QueryRequest(BaseModel):
+    query: str
+    session_id: str = ""
+    source_id: str = ""
+    user_id: str = "anonymous"
+    run_id: str = ""
+
+
+class QueryResponse(BaseModel):
+    answer: str
+    sources: list[dict]
+    grounded: bool
+    session_id: str
+    documents: list[dict] = []
+    run_id: str = ""
+
+
+@router.post("/invoke", response_model=QueryResponse, dependencies=[Depends(_verify_key)])
+async def invoke(req: QueryRequest) -> QueryResponse:
+    config = RunnableConfig(run_id=UUID(req.run_id)) if req.run_id else None
+    result = await graph.ainvoke(
+        {"query": req.query, "session_id": req.session_id, "source_id": req.source_id},
+        config=config,
+    )
+    return QueryResponse(
+        answer=result["answer"],
+        sources=result.get("sources", []),
+        grounded=result.get("grounded", False),
+        session_id=req.session_id,
+        documents=result.get("documents", []),
+        run_id=req.run_id,
+    )
+
+
+@router.get("/documents", dependencies=[Depends(_verify_key)])
+async def documents() -> list[dict]:
+    return await list_documents()
+
+
+@router.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
