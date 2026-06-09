@@ -35,6 +35,15 @@
 - `scripts/bootstrap-n8n-credentials.sh`: idempotent credential creation via n8n REST API on first boot
 - `infra/do-platform/n8n-platform_v1/.env.example`: canonical secrets reference for the DO n8n stack
 
+## Phase 6 — Project Structure & Dev Tooling `Jun 9`
+- Restructured to OSS layout: `python-backend/`, `n8n-workflows/`, `infra/`, `docs/`, `scripts/`, `sample-docs/`
+- `scripts/setup.sh`: one-command bootstrap from fresh clone (uv venv + deps + env scaffolding)
+- `make dev`: LangGraph Studio with both env files sourced — single command from project root
+- Removed `resolve_scope` clarification gate — `source_id` now optional; falls back to cross-document search
+- Fixed LangSmith tracing (was overridden to `false` in docker-compose environment block)
+- Fixed `langgraph-cli[inmem]` missing from requirements and `thinking_budget` param mismatch
+- Updated all stale `backend-agent` references across Makefile, CI, docs, scripts, and n8n workflow JSON
+
 ---
 
 ## What's Next
@@ -43,7 +52,7 @@
 |------|-----|
 | **RAG quality: query routing + structured extraction** | Analytical queries (counts, totals, closing balance) fail with vector search alone. Fix: classify query intent, route aggregation queries to SQL against structured data extracted at ingestion, semantic queries to vector search as today |
 | **Local LLM support (Ollama)** | Run fully offline on Apple Silicon — `qwen2.5:14b` for generation + judging, `mxbai-embed-large` for embeddings. No data leaves the machine. Requires small `llm.py` update + full re-ingestion for new embedding dimensions |
-| **LangGraph Studio** | Visual graph structure + live node-by-node execution view. Fills the gap LangSmith doesn't cover (non-LLM steps, state transitions). Runs as a desktop app, no extra infrastructure |
+| ~~**LangGraph Studio**~~ | ✅ Done in Phase 6 |
 | **Answer streaming** | Improve perceived latency on long responses |
 | **Multi-turn memory** | `session_id` is tracked but not used in retrieval yet |
 | **Faithfulness alerting** | Slack/email when avg score drops below threshold |
