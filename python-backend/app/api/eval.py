@@ -2,7 +2,8 @@ from fastapi import APIRouter, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from app.core.evaluator import judge as _judge, evaluate_pending
+from app.core.evaluator import judge as _judge, evaluate_pending, _EVAL_ENABLED, _EVAL_INTERVAL_MIN
+from app.core.tools import list_documents
 from app.observability.log_store import insert_query, fetch_eval_queue, write_eval_result, fetch_all_results
 from app.observability.dashboard import render_dashboard
 
@@ -73,8 +74,17 @@ async def eval_run(limit: int = 50) -> dict:
 async def dashboard(verdict: str = Query(default="")) -> HTMLResponse:
     filter_val = verdict if verdict in ("PASS", "FAIL", "SKIP", "PENDING") else ""
     rows = fetch_all_results(limit=500)
-    if filter_val == "PENDING":
-        rows_to_show = [r for r in rows if not r.get("eval_verdict") or r.get("eval_verdict") == ""]
-    else:
-        rows_to_show = rows
-    return HTMLResponse(content=render_dashboard(rows_to_show, verdict_filter=filter_val))
+
+    try:
+        documents = len(await list_documents())
+        qdrant_ok = True
+    except Exception:
+        documents, qdrant_ok = None, False
+
+    system = {
+        "qdrant_ok":     qdrant_ok,
+        "documents":     documents,
+        "eval_enabled":  _EVAL_ENABLED,
+        "eval_interval": _EVAL_INTERVAL_MIN,
+    }
+    return HTMLResponse(content=render_dashboard(rows, verdict_filter=filter_val, system=system))

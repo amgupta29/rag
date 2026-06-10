@@ -68,7 +68,53 @@ def _run_id_cell(run_id: str) -> str:
     )
 
 
-def render_dashboard(rows: list[dict], verdict_filter: str = "") -> str:
+def _health_badge(label: str, ok: bool) -> str:
+    dot = "bg-green-500" if ok else "bg-red-500"
+    txt = "text-green-700" if ok else "text-red-700"
+    state = "up" if ok else "down"
+    return (
+        f'<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-xs font-medium {txt}">'
+        f'<span class="w-2 h-2 rounded-full {dot}"></span>{_esc(label)} · {state}</span>'
+    )
+
+
+def _flow_strip() -> str:
+    def lane(name: str, color: str, steps: list[str]) -> str:
+        chips = '<span class="text-gray-300 px-1">→</span>'.join(
+            f'<span class="px-2 py-0.5 rounded bg-{color}-50 text-{color}-700 text-xs font-mono whitespace-nowrap">{s}</span>'
+            for s in steps
+        )
+        return (
+            f'<div class="flex items-center gap-2 py-1">'
+            f'<span class="w-16 shrink-0 text-xs font-semibold text-{color}-600 uppercase tracking-wide">{name}</span>'
+            f'<div class="flex items-center flex-wrap gap-y-1">{chips}</div></div>'
+        )
+    return (
+        '<div class="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-3 mb-4">'
+        + lane("Query", "indigo", ["POST /invoke", "resolve_scope", "retrieve", "generate", "answer + log"])
+        + lane("Ingest", "orange", ["POST /ingest/*", "extract / crawl", "chunk", "embed", "upsert"])
+        + lane("Eval", "amber", ["scheduler (hourly)", "fetch pending", "LLM judge", "write score"])
+        + '</div>'
+    )
+
+
+def _status_band(system: dict) -> str:
+    qdrant_ok = system.get("qdrant_ok", False)
+    eval_on = system.get("eval_enabled", False)
+    interval = system.get("eval_interval", 60)
+    eval_label = f"Evaluator · every {interval}m" if eval_on else "Evaluator · off"
+    badges = (
+        '<div class="flex items-center gap-2 flex-wrap mb-4">'
+        + _health_badge("Backend", True)
+        + _health_badge("Qdrant", qdrant_ok)
+        + f'<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-xs font-medium text-gray-600">'
+          f'<span class="w-2 h-2 rounded-full {"bg-green-500" if eval_on else "bg-gray-300"}"></span>{eval_label}</span>'
+        + '</div>'
+    )
+    return badges + _flow_strip()
+
+
+def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | None = None) -> str:
     total = len(rows)
     scored = [r for r in rows if r.get("eval_verdict") in ("PASS", "FAIL")]
     passed = sum(1 for r in scored if r.get("eval_verdict") == "PASS")
@@ -79,9 +125,12 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "") -> str:
     avg_score = sum(scores) / len(scores) if scores else None
     pass_rate = (passed / len(scored) * 100) if scored else None
 
-    display_rows = rows if not verdict_filter else [
-        r for r in rows if (r.get("eval_verdict") or "") == verdict_filter
-    ]
+    if not verdict_filter:
+        display_rows = rows
+    elif verdict_filter == "PENDING":
+        display_rows = [r for r in rows if not (r.get("eval_verdict") or "")]
+    else:
+        display_rows = [r for r in rows if (r.get("eval_verdict") or "") == verdict_filter]
 
     # ── stat cards ──────────────────────────────────────────────────────────────
     def stat(label: str, value: str, sub: str = "", color: str = "indigo") -> str:
@@ -97,11 +146,14 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "") -> str:
     rate_display = f"{pass_rate:.0f}%" if pass_rate is not None else "—"
     score_color = "green" if avg_score and avg_score >= 7 else ("yellow" if avg_score and avg_score >= 4 else "red")
 
+    doc_count = (system or {}).get("documents")
+    docs_display = str(doc_count) if doc_count is not None else "—"
+
     stats_html = (
         f'<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">'
+        + stat("Documents", docs_display, "indexed in Qdrant", color="indigo")
         + stat("Total Queries", str(total), color="gray")
-        + stat("Scored", str(len(scored)), f"{passed} pass · {failed} fail", color="indigo")
-        + stat("Pending", str(pending), "not yet evaluated", color="yellow")
+        + stat("Pending", str(pending), "awaiting judgement", color="yellow")
         + stat("Skipped", str(skipped), "no context chunks", color="gray")
         + stat("Avg Score", avg_display, f"out of {len(scores)} runs", color=score_color)
         + stat("Pass Rate", rate_display, f"{passed}/{len(scored)} scored", color="green" if pass_rate and pass_rate >= 70 else "red")
@@ -173,7 +225,7 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "") -> str:
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>RAG Query Log</title>
+  <title>RAG Backend · Status</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <meta http-equiv="refresh" content="60"/>
 </head>
@@ -183,11 +235,14 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "") -> str:
     <!-- Header -->
     <div class="flex items-center justify-between mb-6">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">RAG Query Log</h1>
-        <p class="text-sm text-gray-500 mt-0.5">Faithfulness evaluations · live queries from n8n</p>
+        <h1 class="text-2xl font-bold text-gray-900">RAG Backend · Status</h1>
+        <p class="text-sm text-gray-500 mt-0.5">Live services, ingestion &amp; faithfulness evaluation</p>
       </div>
       <a href="/dashboard" class="text-xs text-indigo-600 hover:underline">↺ Refresh now</a>
     </div>
+
+    <!-- Status + flow -->
+    {_status_band(system or {})}
 
     <!-- Stats -->
     {stats_html}
