@@ -8,6 +8,7 @@ from langchain_core.runnables import RunnableConfig
 
 from app.agent.graph import graph
 from app.core.tools import list_documents
+from app.observability.tracing import get_trace_handler
 
 router = APIRouter()
 
@@ -39,7 +40,11 @@ class QueryResponse(BaseModel):
 
 @router.post("/invoke", response_model=QueryResponse, dependencies=[Depends(_verify_key)])
 async def invoke(req: QueryRequest) -> QueryResponse:
-    config = RunnableConfig(run_id=UUID(req.run_id)) if req.run_id else None
+    handler = get_trace_handler(session_id=req.session_id, user_id=req.user_id)
+    config = RunnableConfig(
+        run_id=UUID(req.run_id) if req.run_id else None,
+        callbacks=[handler] if handler else [],
+    )
     result = await graph.ainvoke(
         {"query": req.query, "session_id": req.session_id, "source_id": req.source_id},
         config=config,

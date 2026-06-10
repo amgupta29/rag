@@ -11,7 +11,7 @@ python-dotenv==1.0.1
 pydantic==2.9.2
 
 # Observability
-langsmith>=0.2.0
+langfuse>=2.0.0
 
 # LLM providers — install whichever matches LLM_PROVIDER in .env
 # LLM_PROVIDER=google_genai  →  langchain-google-genai (default, included)
