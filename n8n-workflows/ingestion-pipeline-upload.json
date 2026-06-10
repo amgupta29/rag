@@ -1,0 +1,199 @@
+{
+  "name": "PDF Ingestion Pipeline (Upload)",
+  "active": true,
+  "nodes": [
+    {
+      "id": "8dec5ccf-3ff7-4496-9934-d74f4327beb8",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "bf723fef-9c43-4c95-a45a-aa5f29e7c019",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ingest-pdf",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "f10a0bb2-903a-4492-a56d-85a18bfff23c",
+      "name": "Extract Text from Binary",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [224, 0],
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "file",
+        "options": {}
+      }
+    },
+    {
+      "id": "991b2063-3a44-4894-ad63-ab988e1c13f3",
+      "name": "Chunk Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [448, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const CHUNK_SIZE    = parseInt($env.CHUNK_SIZE)    || 1024;\nconst CHUNK_OVERLAP = parseInt($env.CHUNK_OVERLAP) || 128;\nconst inputItems = $input.all();\nif (!inputItems || inputItems.length === 0) {\n  throw new Error('No input items received.');\n}\nconst raw    = inputItems[0].json;\nconst pdfObj = Array.isArray(raw) ? (raw[0] || {}) : (raw || {});\nconst text = String(pdfObj.text || pdfObj.data || pdfObj.content || '')\n  .replace(/\\x00/g, '')\n  .replace(/\\r\\n/g, '\\n')\n  .trim();\nif (!text) {\n  throw new Error('No text found in PDF.');\n}\nconst now   = new Date().toISOString();\nconst words = text.split(/\\s+/).filter(w => w.length > 0);\nconst result = [];\nlet pos = 0, idx = 0;\nwhile (pos < words.length) {\n  const chunk_text = words.slice(pos, pos + CHUNK_SIZE).join(' ');\n  result.push({\n    json: {\n      chunk_text,\n      chunk_index: idx,\n      source_name: 'uploaded-pdf',\n      source_id:   '',\n      mime_type:   'application/pdf',\n      ingested_at: now,\n      gemini_body: JSON.stringify({model:'models/gemini-embedding-001',content:{parts:[{text:chunk_text}]},outputDimensionality:768})\n    }\n  });\n  idx += 1;\n  pos += CHUNK_SIZE - CHUNK_OVERLAP;\n}\nreturn result;"
+      }
+    },
+    {
+      "id": "3868444e-9d37-4ece-958e-90e8fcf7bb78",
+      "name": "Embed Chunk via Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [672, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "specifyBody": "string",
+        "body": "={{ $json.gemini_body }}",
+        "rawContentType": "application/json",
+        "options": {
+          "batching": {
+            "batch": {
+              "size": 1,
+              "interval": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "9e28b4c0-a6b8-4e14-9e76-d34690682233",
+      "name": "Merge Chunk Metadata with Embedding",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [896, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const embedItems = $input.all();\nconst chunkItems = $('Chunk Text').all();\nconst merged = [];\nfor (let i = 0; i < embedItems.length; i++) {\n  const emb = embedItems[i].json;\n  if (!emb.embedding || !emb.embedding.values) {\n    throw new Error('Item ' + i + ' missing embedding.values: ' + JSON.stringify(emb));\n  }\n  const meta = (chunkItems[i] || {}).json || {};\n  merged.push({\n    json: {\n      chunk_text:  String(meta.chunk_text  || ''),\n      chunk_index: Number(meta.chunk_index || 0),\n      source_name: String(meta.source_name || 'unknown'),\n      source_id:   String(meta.source_id   || ''),\n      mime_type:   String(meta.mime_type   || ''),\n      ingested_at: String(meta.ingested_at || ''),\n      embedding:   emb.embedding.values\n    }\n  });\n}\nreturn merged;"
+      }
+    },
+    {
+      "id": "08858242-d941-49dd-a02b-9464e0c42e62",
+      "name": "Prepare Qdrant Upsert Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const { v4: uuidv4 } = require('uuid');\n\nconst points = $input.all().map(item => {\n  const chunk = item.json;\n  return {\n    id:     uuidv4(),\n    vector: chunk.embedding,\n    payload: {\n      chunk_text:  chunk.chunk_text,\n      chunk_index: chunk.chunk_index,\n      source_name: chunk.source_name,\n      source_id:   chunk.source_id,\n      mime_type:   chunk.mime_type,\n      ingested_at: chunk.ingested_at\n    }\n  };\n});\n\nconst qdrant_body = JSON.stringify({ points });\nreturn [{ json: { points, qdrant_body } }];"
+      }
+    },
+    {
+      "id": "371fdd91-58b0-449e-ae26-af1e8210740a",
+      "name": "Upsert Points to Qdrant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1344, 0],
+      "parameters": {
+        "method": "PUT",
+        "url": "http://qdrant:6333/collections/rag_documents/points?wait=true",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "specifyBody": "string",
+        "body": "={{ $json.qdrant_body }}",
+        "rawContentType": "application/json",
+        "options": {}
+      }
+    },
+    {
+      "id": "28c349e6-aebc-47cb-a378-942722948d60",
+      "name": "Log Ingestion Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [1568, 0],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            { "id": "status",         "name": "status",         "value": "={{ $json.result === 'ok' ? 'ingested' : 'error' }}", "type": "string" },
+            { "id": "upserted_count", "name": "upserted_count", "value": "={{ $('Prepare Qdrant Upsert Payload').item.json.points.length }}", "type": "number" },
+            { "id": "timestamp",      "name": "timestamp",      "value": "={{ new Date().toISOString() }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e3f8bb3c-95b0-49ff-9fe8-8bc3b891c10e",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1792, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: $json.status, upserted_count: $json.upserted_count, timestamp: $json.timestamp }) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [{ "node": "Extract Text from Binary", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Text from Binary": {
+      "main": [
+        [{ "node": "Chunk Text", "type": "main", "index": 0 }]
+      ]
+    },
+    "Chunk Text": {
+      "main": [
+        [{ "node": "Embed Chunk via Gemini", "type": "main", "index": 0 }]
+      ]
+    },
+    "Embed Chunk via Gemini": {
+      "main": [
+        [{ "node": "Merge Chunk Metadata with Embedding", "type": "main", "index": 0 }]
+      ]
+    },
+    "Merge Chunk Metadata with Embedding": {
+      "main": [
+        [{ "node": "Prepare Qdrant Upsert Payload", "type": "main", "index": 0 }]
+      ]
+    },
+    "Prepare Qdrant Upsert Payload": {
+      "main": [
+        [{ "node": "Upsert Points to Qdrant", "type": "main", "index": 0 }]
+      ]
+    },
+    "Upsert Points to Qdrant": {
+      "main": [
+        [{ "node": "Log Ingestion Result", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Ingestion Result": {
+      "main": [
+        [{ "node": "Respond to Webhook", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "aiBuilderAssisted": true
+  },
+  "tags": ["rag", "ingestion", "upload", "pdf"]
+}

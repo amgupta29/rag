@@ -1,0 +1,161 @@
+{
+  "name": "Web Crawl Ingestion Pipeline",
+  "active": false,
+  "nodes": [
+    {
+      "id": "f21784a6-5ce9-4a6a-a88c-b8f458bb0dd0",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [0, 0],
+      "webhookId": "c84e3eca-8143-4cab-a5da-68341fe17e87",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ingest-url",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "3aa2df74-edca-4ddc-b61e-5be76eebcd3b",
+      "name": "Crawl & Extract Pages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [224, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const { URL } = require('url');\nconst https = require('https');\nconst http = require('http');\n\nfunction decodeEntities(str) {\n  str = str.replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)));\n  str = str.replace(/&#([0-9]+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)));\n  var c = String.fromCharCode;\n  var e = {\n    amp:'&',lt:'<',gt:'>',quot:c(34),apos:c(39),\n    nbsp:c(160),iexcl:c(161),cent:c(162),pound:c(163),curren:c(164),yen:c(165),\n    brvbar:c(166),sect:c(167),uml:c(168),copy:c(169),ordf:c(170),laquo:c(171),\n    not:c(172),shy:c(173),reg:c(174),macr:c(175),deg:c(176),plusmn:c(177),\n    sup2:c(178),sup3:c(179),acute:c(180),micro:c(181),para:c(182),middot:c(183),\n    cedil:c(184),sup1:c(185),ordm:c(186),raquo:c(187),frac14:c(188),frac12:c(189),\n    frac34:c(190),iquest:c(191),\n    Agrave:c(192),Aacute:c(193),Acirc:c(194),Atilde:c(195),Auml:c(196),Aring:c(197),\n    AElig:c(198),Ccedil:c(199),Egrave:c(200),Eacute:c(201),Ecirc:c(202),Euml:c(203),\n    Igrave:c(204),Iacute:c(205),Icirc:c(206),Iuml:c(207),ETH:c(208),Ntilde:c(209),\n    Ograve:c(210),Oacute:c(211),Ocirc:c(212),Otilde:c(213),Ouml:c(214),times:c(215),\n    Oslash:c(216),Ugrave:c(217),Uacute:c(218),Ucirc:c(219),Uuml:c(220),Yacute:c(221),\n    THORN:c(222),szlig:c(223),\n    agrave:c(224),aacute:c(225),acirc:c(226),atilde:c(227),auml:c(228),aring:c(229),\n    aelig:c(230),ccedil:c(231),egrave:c(232),eacute:c(233),ecirc:c(234),euml:c(235),\n    igrave:c(236),iacute:c(237),icirc:c(238),iuml:c(239),eth:c(240),ntilde:c(241),\n    ograve:c(242),oacute:c(243),ocirc:c(244),otilde:c(245),ouml:c(246),divide:c(247),\n    oslash:c(248),ugrave:c(249),uacute:c(250),ucirc:c(251),uuml:c(252),yacute:c(253),\n    thorn:c(254),yuml:c(255),\n    OElig:c(338),oelig:c(339),Scaron:c(352),scaron:c(353),Yuml:c(376),fnof:c(402),\n    circ:c(710),tilde:c(732),\n    Alpha:c(913),Beta:c(914),Gamma:c(915),Delta:c(916),Epsilon:c(917),Zeta:c(918),\n    Eta:c(919),Theta:c(920),Iota:c(921),Kappa:c(922),Lambda:c(923),Mu:c(924),\n    Nu:c(925),Xi:c(926),Omicron:c(927),Pi:c(928),Rho:c(929),Sigma:c(931),\n    Tau:c(932),Upsilon:c(933),Phi:c(934),Chi:c(935),Psi:c(936),Omega:c(937),\n    alpha:c(945),beta:c(946),gamma:c(947),delta:c(948),epsilon:c(949),zeta:c(950),\n    eta:c(951),theta:c(952),iota:c(953),kappa:c(954),lambda:c(955),mu:c(956),\n    nu:c(957),xi:c(958),omicron:c(959),pi:c(960),rho:c(961),sigmaf:c(962),\n    sigma:c(963),tau:c(964),upsilon:c(965),phi:c(966),chi:c(967),psi:c(968),\n    omega:c(969),thetasym:c(977),upsih:c(978),piv:c(982),\n    ensp:c(8194),emsp:c(8195),thinsp:c(8201),zwnj:c(8204),zwj:c(8205),\n    lrm:c(8206),rlm:c(8207),\n    ndash:c(8211),mdash:c(8212),\n    lsquo:c(8216),rsquo:c(8217),sbquo:c(8218),\n    ldquo:c(8220),rdquo:c(8221),bdquo:c(8222),\n    dagger:c(8224),Dagger:c(8225),\n    bull:c(8226),hellip:c(8230),\n    prime:c(8242),Prime:c(8243),oline:c(8254),frasl:c(8260),\n    weierp:c(8472),image:c(8465),real:c(8476),trade:c(8482),alefsym:c(8501),\n    larr:c(8592),uarr:c(8593),rarr:c(8594),darr:c(8595),harr:c(8596),\n    crarr:c(8629),\n    lArr:c(8656),uArr:c(8657),rArr:c(8658),dArr:c(8659),hArr:c(8660),\n    forall:c(8704),part:c(8706),exist:c(8707),empty:c(8709),nabla:c(8711),\n    isin:c(8712),notin:c(8713),ni:c(8715),prod:c(8719),sum:c(8721),\n    minus:c(8722),lowast:c(8727),radic:c(8730),prop:c(8733),infin:c(8734),\n    ang:c(8736),and:c(8743),or:c(8744),cap:c(8745),cup:c(8746),int:c(8747),\n    there4:c(8756),sim:c(8764),cong:c(8773),asymp:c(8776),ne:c(8800),\n    equiv:c(8801),le:c(8804),ge:c(8805),sub:c(8834),sup:c(8835),nsub:c(8836),\n    sube:c(8838),supe:c(8839),oplus:c(8853),otimes:c(8855),perp:c(8869),sdot:c(8901),\n    lceil:c(8968),rceil:c(8969),lfloor:c(8970),rfloor:c(8971),\n    lang:c(9001),rang:c(9002),loz:c(9674),\n    spades:c(9824),clubs:c(9827),hearts:c(9829),diams:c(9830),\n    permil:c(8240),lsaquo:c(8249),rsaquo:c(8250),euro:c(8364)\n  };\n  return str.replace(/&([a-zA-Z][a-zA-Z0-9]*);/g, function(m, n) { return e[n] !== undefined ? e[n] : m; });\n}\n\nfunction fetchHtml(urlStr, redirects) {\n  redirects = redirects || 0;\n  if (redirects > 5) return Promise.resolve(null);\n  return new Promise((resolve) => {\n    let parsed;\n    try { parsed = new URL(urlStr); } catch(e) { return resolve(null); }\n    const lib = parsed.protocol === 'https:' ? https : http;\n    const options = {\n      hostname: parsed.hostname,\n      port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),\n      path: (parsed.pathname || '/') + parsed.search,\n      method: 'GET',\n      headers: { 'User-Agent': 'Mozilla/5.0 RAG-Crawler/1.0', 'Accept': 'text/html' },\n      timeout: 15000\n    };\n    const req = lib.request(options, (res) => {\n      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {\n        let loc;\n        try { loc = new URL(res.headers.location, urlStr).href; } catch(e) { return resolve(null); }\n        return resolve(fetchHtml(loc, redirects + 1));\n      }\n      const ct = res.headers['content-type'] || '';\n      if (res.statusCode !== 200 || !ct.includes('text/html')) return resolve(null);\n      const chunks = [];\n      res.on('data', c => chunks.push(c));\n      res.on('end', () => resolve(chunks.join('')));\n      res.on('error', () => resolve(null));\n    });\n    req.on('error', () => resolve(null));\n    req.on('timeout', () => { req.destroy(); resolve(null); });\n    req.end();\n  });\n}\n\nconst raw = $input.first().json;\nconst body = raw.body || raw;\nconst seedUrl = body.url;\nif (!seedUrl) throw new Error('url is required in request body');\n\nconst maxDepth = parseInt(body.max_depth ?? $env.WEB_CRAWL_MAX_DEPTH ?? '2');\nconst maxPages = parseInt(body.max_pages ?? $env.WEB_CRAWL_MAX_PAGES ?? '100');\nconst sourceId = require('crypto').randomUUID();\n\nlet baseHostname;\ntry { baseHostname = new URL(seedUrl).hostname; }\ncatch(e) { throw new Error('Invalid URL: ' + seedUrl); }\n\nconst sourceName = baseHostname;\nconst visited = new Set();\nconst queue = [{ url: seedUrl, depth: 0 }];\nconst pages = [];\n\nwhile (queue.length > 0 && pages.length < maxPages) {\n  const { url, depth } = queue.shift();\n  const cleanUrl = url.split('#')[0];\n  if (visited.has(cleanUrl)) continue;\n  visited.add(cleanUrl);\n\n  const html = await fetchHtml(cleanUrl);\n  if (!html) continue;\n\n  const text = decodeEntities(\n    html\n      .replace(/<script[\\s\\S]*?<\\/script>/gi, '')\n      .replace(/<style[\\s\\S]*?<\\/style>/gi, '')\n      .replace(/<nav[\\s\\S]*?<\\/nav>/gi, '')\n      .replace(/<footer[\\s\\S]*?<\\/footer>/gi, '')\n      .replace(/<header[\\s\\S]*?<\\/header>/gi, '')\n      .replace(/<!--[\\s\\S]*?-->/g, '')\n      .replace(/<[^>]+>/g, ' ')\n      .replace(/\\s+/g, ' ')\n      .trim()\n  );\n\n  if (text.length < 100) continue;\n  pages.push({ page_url: cleanUrl, text, source_id: sourceId, source_name: sourceName });\n\n  if (depth < maxDepth) {\n    const linkRe = /href=[\"']([^\"'#][^\"']*)[\"']/gi;\n    let m;\n    while ((m = linkRe.exec(html)) !== null) {\n      try {\n        const abs = new URL(m[1], cleanUrl).href.split('#')[0];\n        if (new URL(abs).hostname === baseHostname && !visited.has(abs)) {\n          queue.push({ url: abs, depth: depth + 1 });\n        }\n      } catch(e) {}\n    }\n  }\n}\n\nif (pages.length === 0) throw new Error('No pages could be crawled from: ' + seedUrl);\nreturn pages.map(p => ({ json: p }));"
+      }
+    },
+    {
+      "id": "068eadeb-342d-4db6-a892-0cb1b07059a6",
+      "name": "Chunk Pages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [448, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const CHUNK_SIZE = parseInt($env.CHUNK_SIZE) || 1024;\nconst CHUNK_OVERLAP = parseInt($env.CHUNK_OVERLAP) || 128;\nconst now = new Date().toISOString();\nconst chunks = [];\n\nfor (const item of $input.all()) {\n  const { page_url, text, source_id, source_name } = item.json;\n  const words = String(text || '').split(/\\s+/).filter(w => w.length > 0);\n  let pos = 0, idx = 0;\n  while (pos < words.length) {\n    const chunk_text = words.slice(pos, pos + CHUNK_SIZE).join(' ');\n    chunks.push({\n      json: {\n        chunk_text,\n        chunk_index: idx,\n        source_name: String(source_name || 'unknown'),\n        source_id: String(source_id || ''),\n        source_url: String(page_url || ''),\n        mime_type: 'text/html',\n        ingested_at: now,\n        gemini_body: JSON.stringify({\n          model: 'models/gemini-embedding-001',\n          content: { parts: [{ text: chunk_text }] },\n          outputDimensionality: 768\n        })\n      }\n    });\n    idx++;\n    pos += CHUNK_SIZE - CHUNK_OVERLAP;\n  }\n}\n\nif (chunks.length === 0) throw new Error('No chunks produced from crawled pages');\nreturn chunks;"
+      }
+    },
+    {
+      "id": "cb4f9bf6-2308-42a7-9a34-f05f4753a537",
+      "name": "Embed Chunk via Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [672, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "specifyBody": "string",
+        "body": "={{ $json.gemini_body }}",
+        "rawContentType": "application/json",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "378b3ad2-fbb0-4aaf-a011-6ea839c34cd9",
+      "name": "Merge Chunk Metadata with Embedding",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [896, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const embedItems = $input.all();\nconst chunkItems = $('Chunk Pages').all();\nconst merged = [];\nfor (let i = 0; i < embedItems.length; i++) {\n  const emb = embedItems[i].json;\n  if (!emb.embedding || !emb.embedding.values) {\n    throw new Error('Item ' + i + ' missing embedding.values: ' + JSON.stringify(emb));\n  }\n  const meta = (chunkItems[i] || {}).json || {};\n  merged.push({\n    json: {\n      chunk_text:  String(meta.chunk_text  || ''),\n      chunk_index: Number(meta.chunk_index || 0),\n      source_name: String(meta.source_name || 'unknown'),\n      source_id:   String(meta.source_id   || ''),\n      source_url:  String(meta.source_url  || ''),\n      mime_type:   String(meta.mime_type   || ''),\n      ingested_at: String(meta.ingested_at || ''),\n      embedding:   emb.embedding.values\n    }\n  });\n}\nreturn merged;"
+      }
+    },
+    {
+      "id": "d4ed709e-67dc-43a0-809e-b03340fe5d76",
+      "name": "Prepare Qdrant Upsert Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const { v4: uuidv4 } = require('uuid');\n\nconst points = $input.all().map(item => {\n  const chunk = item.json;\n  return {\n    id: uuidv4(),\n    vector: chunk.embedding,\n    payload: {\n      chunk_text:  chunk.chunk_text,\n      chunk_index: chunk.chunk_index,\n      source_name: chunk.source_name,\n      source_id:   chunk.source_id,\n      source_url:  chunk.source_url,\n      mime_type:   chunk.mime_type,\n      ingested_at: chunk.ingested_at\n    }\n  };\n});\n\nconst qdrant_body = JSON.stringify({ points });\nreturn [{ json: { points, qdrant_body } }];"
+      }
+    },
+    {
+      "id": "35052db9-2ed8-4db0-99c3-68b2cab78d92",
+      "name": "Upsert Points to Qdrant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1344, 0],
+      "parameters": {
+        "method": "PUT",
+        "url": "=http://qdrant:6333/collections/{{ $env.QDRANT_COLLECTION_NAME }}/points?wait=true",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "specifyBody": "string",
+        "body": "={{ $json.qdrant_body }}",
+        "rawContentType": "application/json",
+        "options": {}
+      }
+    },
+    {
+      "id": "b10476c6-4079-4dd3-98be-ee591ec71772",
+      "name": "Log Ingestion Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1568, 0],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            { "id": "status",         "name": "status",         "value": "={{ $json.status === 'ok' ? 'ingested' : 'error' }}",                                  "type": "string" },
+            { "id": "upserted_count", "name": "upserted_count", "value": "={{ $('Prepare Qdrant Upsert Payload').item.json.points.length }}",                    "type": "number" },
+            { "id": "pages_crawled",  "name": "pages_crawled",  "value": "={{ $('Crawl & Extract Pages').all().length }}",                                        "type": "number" },
+            { "id": "source_id",      "name": "source_id",      "value": "={{ $('Crawl & Extract Pages').first().json.source_id }}",                             "type": "string" },
+            { "id": "source_name",    "name": "source_name",    "value": "={{ $('Crawl & Extract Pages').first().json.source_name }}",                           "type": "string" },
+            { "id": "timestamp",      "name": "timestamp",      "value": "={{ new Date().toISOString() }}",                                                       "type": "string" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e1498091-28d9-4348-be85-a4814ac11766",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [1792, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: $json.status, pages_crawled: $json.pages_crawled, upserted_count: $json.upserted_count, source_id: $json.source_id, source_name: $json.source_name, timestamp: $json.timestamp }) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook":                           { "main": [[{ "node": "Crawl & Extract Pages",            "type": "main", "index": 0 }]] },
+    "Crawl & Extract Pages":             { "main": [[{ "node": "Chunk Pages",                      "type": "main", "index": 0 }]] },
+    "Chunk Pages":                       { "main": [[{ "node": "Embed Chunk via Gemini",            "type": "main", "index": 0 }]] },
+    "Embed Chunk via Gemini":            { "main": [[{ "node": "Merge Chunk Metadata with Embedding","type": "main", "index": 0 }]] },
+    "Merge Chunk Metadata with Embedding":{ "main": [[{ "node": "Prepare Qdrant Upsert Payload",   "type": "main", "index": 0 }]] },
+    "Prepare Qdrant Upsert Payload":     { "main": [[{ "node": "Upsert Points to Qdrant",          "type": "main", "index": 0 }]] },
+    "Upsert Points to Qdrant":           { "main": [[{ "node": "Log Ingestion Result",              "type": "main", "index": 0 }]] },
+    "Log Ingestion Result":              { "main": [[{ "node": "Respond to Webhook",                "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["rag", "ingestion", "web", "crawl"]
+}

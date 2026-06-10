@@ -1,0 +1,204 @@
+"""
+HTML dashboard for browsing the RAG query log and faithfulness eval results.
+Served at GET /dashboard — no auth, read-only.
+"""
+
+from __future__ import annotations
+import html
+import json
+
+
+def _esc(v: object) -> str:
+    return html.escape(str(v or ""))
+
+
+def _verdict_badge(verdict: str) -> str:
+    colors = {
+        "PASS": ("bg-green-100 text-green-800 border border-green-300", "PASS"),
+        "FAIL": ("bg-red-100 text-red-800 border border-red-300", "FAIL"),
+        "SKIP": ("bg-gray-100 text-gray-500 border border-gray-200", "SKIP"),
+    }
+    cls, label = colors.get(verdict, ("bg-yellow-100 text-yellow-800 border border-yellow-300", "Pending"))
+    return f'<span class="inline-block px-2 py-0.5 rounded text-xs font-semibold {cls}">{label}</span>'
+
+
+def _score_bar(score: float | None) -> str:
+    if score is None:
+        return '<span class="text-gray-400 text-xs">—</span>'
+    pct = int(score * 10)
+    color = "bg-green-500" if score >= 7 else ("bg-yellow-400" if score >= 4 else "bg-red-500")
+    return (
+        f'<div class="flex items-center gap-1.5">'
+        f'<div class="w-16 h-1.5 bg-gray-200 rounded-full overflow-hidden">'
+        f'<div class="{color} h-full rounded-full" style="width:{pct}%"></div></div>'
+        f'<span class="text-xs font-mono font-semibold">{score:.1f}</span>'
+        f'</div>'
+    )
+
+
+def _truncate(text: str, n: int = 120) -> str:
+    text = str(text or "")
+    if len(text) <= n:
+        return _esc(text)
+    return _esc(text[:n]) + '<span class="text-gray-400">…</span>'
+
+
+def _issues_cell(issues_raw: str) -> str:
+    if not issues_raw:
+        return '<span class="text-gray-300">—</span>'
+    try:
+        issues = json.loads(issues_raw)
+        if isinstance(issues, list):
+            items = "".join(f"<li>{_esc(i)}</li>" for i in issues)
+            return f'<ul class="list-disc list-inside text-xs text-gray-600 space-y-0.5">{items}</ul>'
+    except Exception:
+        pass
+    return f'<span class="text-xs text-gray-600">{_esc(issues_raw)}</span>'
+
+
+def _run_id_cell(run_id: str) -> str:
+    if not run_id:
+        return '<span class="text-gray-300">—</span>'
+    short = run_id[:8] + "…"
+    return (
+        f'<span class="font-mono text-xs text-indigo-700 cursor-pointer" '
+        f'title="{_esc(run_id)}" '
+        f'onclick="navigator.clipboard.writeText(\'{_esc(run_id)}\').then(()=>this.textContent=\'copied!\').then(()=>setTimeout(()=>this.textContent=\'{short}\',1200))">'
+        f'{short}</span>'
+    )
+
+
+def render_dashboard(rows: list[dict], verdict_filter: str = "") -> str:
+    total = len(rows)
+    scored = [r for r in rows if r.get("eval_verdict") in ("PASS", "FAIL")]
+    passed = sum(1 for r in scored if r.get("eval_verdict") == "PASS")
+    failed = sum(1 for r in scored if r.get("eval_verdict") == "FAIL")
+    pending = sum(1 for r in rows if not r.get("eval_verdict") or r.get("eval_verdict") == "")
+    skipped = sum(1 for r in rows if r.get("eval_verdict") == "SKIP")
+    scores = [r["eval_score"] for r in scored if r.get("eval_score") is not None]
+    avg_score = sum(scores) / len(scores) if scores else None
+    pass_rate = (passed / len(scored) * 100) if scored else None
+
+    display_rows = rows if not verdict_filter else [
+        r for r in rows if (r.get("eval_verdict") or "") == verdict_filter
+    ]
+
+    # ── stat cards ──────────────────────────────────────────────────────────────
+    def stat(label: str, value: str, sub: str = "", color: str = "indigo") -> str:
+        return (
+            f'<div class="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4">'
+            f'<p class="text-xs text-gray-500 uppercase tracking-wide mb-1">{label}</p>'
+            f'<p class="text-2xl font-bold text-{color}-600">{value}</p>'
+            f'{"<p class=text-xs text-gray-400 mt-0.5>" + sub + "</p>" if sub else ""}'
+            f'</div>'
+        )
+
+    avg_display = f"{avg_score:.1f}/10" if avg_score is not None else "—"
+    rate_display = f"{pass_rate:.0f}%" if pass_rate is not None else "—"
+    score_color = "green" if avg_score and avg_score >= 7 else ("yellow" if avg_score and avg_score >= 4 else "red")
+
+    stats_html = (
+        f'<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">'
+        + stat("Total Queries", str(total), color="gray")
+        + stat("Scored", str(len(scored)), f"{passed} pass · {failed} fail", color="indigo")
+        + stat("Pending", str(pending), "not yet evaluated", color="yellow")
+        + stat("Skipped", str(skipped), "no context chunks", color="gray")
+        + stat("Avg Score", avg_display, f"out of {len(scores)} runs", color=score_color)
+        + stat("Pass Rate", rate_display, f"{passed}/{len(scored)} scored", color="green" if pass_rate and pass_rate >= 70 else "red")
+        + '</div>'
+    )
+
+    # ── filter bar ──────────────────────────────────────────────────────────────
+    def filter_btn(label: str, value: str) -> str:
+        active = verdict_filter == value
+        cls = "bg-indigo-600 text-white" if active else "bg-white text-gray-600 hover:bg-gray-50 border border-gray-200"
+        return f'<a href="?verdict={value}" class="px-3 py-1 rounded-lg text-sm font-medium {cls} transition">{label}</a>'
+
+    filter_bar = (
+        '<div class="flex gap-2 mb-4 flex-wrap">'
+        + filter_btn("All", "")
+        + filter_btn("PASS", "PASS")
+        + filter_btn("FAIL", "FAIL")
+        + filter_btn("Pending", "PENDING")
+        + filter_btn("SKIP", "SKIP")
+        + '</div>'
+    )
+
+    # ── table ───────────────────────────────────────────────────────────────────
+    header = (
+        '<thead><tr class="text-left text-xs text-gray-500 uppercase tracking-wide border-b border-gray-200">'
+        + "".join(
+            f'<th class="px-4 py-3 font-semibold">{h}</th>'
+            for h in ["Query", "Answer", "Score", "Verdict", "Issues", "Run ID", "Queried", "Evaluated"]
+        )
+        + "</tr></thead>"
+    )
+
+    body_rows = []
+    for r in display_rows:
+        v = r.get("eval_verdict") or ""
+        row_bg = (
+            "bg-green-50 hover:bg-green-100"
+            if v == "PASS"
+            else ("bg-red-50 hover:bg-red-100" if v == "FAIL" else "hover:bg-gray-50")
+        )
+        queried_at = (r.get("queried_at") or "")[:19].replace("T", " ")
+        eval_at = (r.get("eval_at") or "")[:19].replace("T", " ")
+
+        body_rows.append(
+            f'<tr class="{row_bg} border-b border-gray-100 text-sm">'
+            f'<td class="px-4 py-3 max-w-xs">{_truncate(r.get("query",""), 100)}</td>'
+            f'<td class="px-4 py-3 max-w-xs text-gray-600">{_truncate(r.get("answer",""), 120)}</td>'
+            f'<td class="px-4 py-3 whitespace-nowrap">{_score_bar(r.get("eval_score"))}</td>'
+            f'<td class="px-4 py-3 whitespace-nowrap">{_verdict_badge(v)}</td>'
+            f'<td class="px-4 py-3 max-w-xs">{_issues_cell(r.get("eval_issues",""))}</td>'
+            f'<td class="px-4 py-3 whitespace-nowrap">{_run_id_cell(r.get("run_id",""))}</td>'
+            f'<td class="px-4 py-3 whitespace-nowrap text-xs text-gray-500">{_esc(queried_at)}</td>'
+            f'<td class="px-4 py-3 whitespace-nowrap text-xs text-gray-500">{_esc(eval_at) or "<span class=text-gray-300>—</span>"}</td>'
+            f"</tr>"
+        )
+
+    table_body = f"<tbody>{''.join(body_rows) if body_rows else '<tr><td colspan=8 class=px-4 py-12 text-center text-gray-400>No rows match this filter.</td></tr>'}</tbody>"
+
+    table_html = (
+        '<div class="overflow-x-auto rounded-xl border border-gray-200 shadow-sm bg-white">'
+        f'<table class="min-w-full">{header}{table_body}</table>'
+        '</div>'
+    )
+
+    row_count_note = f'<p class="text-xs text-gray-400 mt-2">Showing {len(display_rows)} of {total} rows · auto-refreshes every 60 s</p>'
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>RAG Query Log</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <meta http-equiv="refresh" content="60"/>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <div class="max-w-screen-2xl mx-auto px-6 py-8">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between mb-6">
+      <div>
+        <h1 class="text-2xl font-bold text-gray-900">RAG Query Log</h1>
+        <p class="text-sm text-gray-500 mt-0.5">Faithfulness evaluations · live queries from n8n</p>
+      </div>
+      <a href="/dashboard" class="text-xs text-indigo-600 hover:underline">↺ Refresh now</a>
+    </div>
+
+    <!-- Stats -->
+    {stats_html}
+
+    <!-- Filters -->
+    {filter_bar}
+
+    <!-- Table -->
+    {table_html}
+    {row_count_note}
+
+  </div>
+</body>
+</html>"""

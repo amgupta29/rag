@@ -1,0 +1,61 @@
+# Roadmap
+
+## Phase 1 — Foundation `Jun 6`
+- n8n ingestion pipeline: PDF → chunk → embed (Gemini) → Qdrant
+- LangGraph backend: 4-node graph (rewrite → retrieve → grade → generate → hallucination check)
+- n8n query proxy webhook
+- Chose Gemini (single key for embeddings + generation), n8n as API gateway, Qdrant over pgvector
+
+## Phase 2 — Performance & Observability `Jun 7`
+- Cut latency 5× (~18s → ~3–5s) by removing 3 of 4 LLM calls; constraints moved into the generate prompt
+- Persistent async HTTP + Qdrant clients (no TCP handshake per request)
+- Added `resolve_scope` node: asks which document when multiple exist and no `source_id` given
+- LangSmith tracing enabled (EU endpoint)
+
+## Phase 3 — Faithfulness Evaluation `Jun 8`
+- `run_id` UUID generated per query in n8n, passed to backend as LangSmith trace ID
+- SQLite query log (`/app/data/query_log.db`) persisted via Docker volume
+- Sidecar logging in Workflow A — logs query + answer + chunks after responding (non-blocking)
+- Hourly Workflow B: fetches unscored rows → Gemini LLM-as-judge (0–10) → writes score back → posts to LangSmith
+- `/dashboard` at `http://localhost:8000/dashboard` — live query log with scores, filter, auto-refresh
+- Fixed `source_id` filter to match by filename or UUID (Qdrant stores UUID; callers pass filenames)
+- Ingestion pipeline designed to be extensible beyond PDF — architecture supports plugging in additional document types (Word, Excel, plain text, web pages) without changes to the retrieval or eval layers
+
+## Phase 4 — LLM Abstraction `Jun 8`
+- Extracted `llm.py` as a single source of truth — swap provider with two env vars, no code changes
+- `LLM_PROVIDER` + `LLM_MODEL` in `.env` replace the hardcoded `ChatGoogleGenerativeAI`; supports Gemini, Claude, GPT-4o, Groq out of the box
+- Added `POST /judge` endpoint — faithfulness judge now runs through the backend `_llm` instead of calling Gemini REST directly from n8n
+- All LLM calls (generation + judging) now fully visible in LangSmith traces
+- Embedding model kept separate — changing it is a deploy-time decision requiring full re-ingestion
+
+## Phase 5 — Production Deployment `Jun 9`
+- Replaced `host.docker.internal` with container service names (`backend-agent:8000`, `qdrant:6333`) in all three n8n workflows — works on Linux (DigitalOcean) and macOS identically
+- Added `n8n-shared` Docker network to RAG stack; DO n8n-platform joins the same network — separate stacks, shared reachability
+- `deploy.sh`: creates network if missing, git-pulls, rebuilds RAG stack, optionally starts n8n-platform in one command
+- `scripts/bootstrap-n8n-credentials.sh`: idempotent credential creation via n8n REST API on first boot
+- `infra/do-platform/n8n-platform_v1/.env.example`: canonical secrets reference for the DO n8n stack
+
+## Phase 6 — Project Structure & Dev Tooling `Jun 9`
+- Restructured to OSS layout: `python-backend/`, `n8n-workflows/`, `infra/`, `docs/`, `scripts/`, `sample-docs/`
+- `scripts/setup.sh`: one-command bootstrap from fresh clone (uv venv + deps + env scaffolding)
+- `make dev`: LangGraph Studio with both env files sourced — single command from project root
+- Removed `resolve_scope` clarification gate — `source_id` now optional; falls back to cross-document search
+- Fixed LangSmith tracing (was overridden to `false` in docker-compose environment block)
+- Fixed `langgraph-cli[inmem]` missing from requirements and `thinking_budget` param mismatch
+- Updated all stale `backend-agent` references across Makefile, CI, docs, scripts, and n8n workflow JSON
+
+---
+
+## What's Next
+
+| Idea | Why |
+|------|-----|
+| **v0.2: Remove n8n, move all orchestration into python-backend** | n8n adds operational overhead and splits logic across two systems. v0.2 will be pure LangGraph — ingestion, query proxy, eval pipeline all in-process. Clone this repo as the baseline and build from there. |
+| **RAG quality: query routing + structured extraction** | Analytical queries (counts, totals, closing balance) fail with vector search alone. Fix: classify query intent, route aggregation queries to SQL against structured data extracted at ingestion, semantic queries to vector search as today |
+| **Local LLM support (Ollama)** | Run fully offline on Apple Silicon — `qwen2.5:14b` for generation + judging, `mxbai-embed-large` for embeddings. No data leaves the machine. Requires small `llm.py` update + full re-ingestion for new embedding dimensions |
+| ~~**LangGraph Studio**~~ | ✅ Done in Phase 6 |
+| **Answer streaming** | Improve perceived latency on long responses |
+| **Multi-turn memory** | `session_id` is tracked but not used in retrieval yet |
+| **Faithfulness alerting** | Slack/email when avg score drops below threshold |
+| **Re-ingestion deduplication** | Re-uploading a PDF currently creates duplicate chunks |
+| **Broader eval coverage** | Add relevance and completeness scoring alongside faithfulness |
