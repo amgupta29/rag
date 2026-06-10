@@ -42,16 +42,16 @@ FastAPI backend (agent:8000) — primary interface
 
 Web-crawl ingestion still runs through n8n (POST /webhook/web-crawl).
 
-─── up to 1 hour later ───────────────────────────────────────────────────────
+─── hourly, in-process (APScheduler) ─────────────────────────────────────────
 
-n8n Schedule Trigger                  ← RAG Faithfulness Evaluator workflow (B)
+Faithfulness evaluator (app/core/evaluator.py)
         │
-        ├── GET /eval-queue           → rows where eval_verdict = ''
-        ├── Loop each row:
+        ├── fetch unscored rows (eval_verdict = '')
+        ├── for each row:
         │     Gemini Flash judge → 0–10 faithfulness score
-        │     PATCH /eval-result/{id} → write score back to SQLite
-        │     POST LangSmith /runs/{run_id}/feedback → pin score to trace
-        └── done
+        │     write score back to SQLite
+        │     (rows with no answer / no context → SKIP)
+        └── done    # also triggerable on demand via POST /eval-run
 ```
 
 ---
@@ -61,7 +61,7 @@ n8n Schedule Trigger                  ← RAG Faithfulness Evaluator workflow (B
 - [Docker](https://docs.docker.com/get-docker/) + Docker Compose v2
 - `n8n-platform` already running (provides n8n + postgres)
 - A [Gemini API key](https://aistudio.google.com/apikey)
-- (Optional) A [LangSmith API key](https://smith.langchain.com/) for trace-linked faithfulness scores
+- (Optional) A [Langfuse account](https://cloud.langfuse.com/) for query tracing
 
 ---
 
@@ -77,7 +77,8 @@ Edit `.env.keys`:
 
 ```bash
 GEMINI_API_KEY=<your-key>
-LANGCHAIN_API_KEY=<your-langsmith-key>   # optional — enables LangSmith feedback
+LANGFUSE_PUBLIC_KEY=<pk-...>   # optional — enables Langfuse tracing
+LANGFUSE_SECRET_KEY=<sk-...>
 ```
 
 ### 2. Start the backend services
@@ -135,9 +136,13 @@ Every query is automatically logged to the database. Open the dashboard to see i
 http://localhost:8000/dashboard
 ```
 
-### 6. Activate the faithfulness evaluator
+### 6. Faithfulness evaluation
 
-In n8n (`http://localhost:5678`), open **RAG Faithfulness Evaluator** and click **Activate**. It will run on its hourly schedule and score all logged queries. Make sure the `Gemini Query Auth` and `LangSmith API Key` credentials are configured first (see [n8n Workflows](#n8n-workflows)).
+The evaluator runs automatically inside the backend on an hourly schedule (`EVAL_INTERVAL_MINUTES`, set `EVAL_ENABLED=false` to disable). It scores every logged query for hallucination and writes the result to SQLite. To score pending rows immediately:
+
+```bash
+curl -X POST http://localhost:8000/eval-run
+```
 
 ---
 
@@ -154,7 +159,7 @@ Live view of every query, its generated answer, and its faithfulness evaluation.
 | Score | Faithfulness score 0–10 with visual bar (green ≥7, yellow ≥4, red <4) |
 | Verdict | PASS / FAIL / SKIP / Pending |
 | Issues | Gemini's list of unsupported claims (empty if PASS) |
-| Run ID | Click to copy → paste into LangSmith to find the linked trace |
+| Run ID | Click to copy → use to find the linked trace in Langfuse |
 | Queried | When the query was made |
 | Evaluated | When the faithfulness score was written |
 
@@ -176,25 +181,13 @@ Every live query is scored for hallucination risk automatically, without affecti
 
 **How it works:**
 
-1. **Workflow A (RAG Query Proxy)** generates a `run_id` UUID before calling the backend. After responding to the user, a sidecar node logs `{query, answer, chunks, run_id}` to the backend's `/log-query` endpoint.
+1. Every `/invoke` logs `{query, answer, chunks, run_id}` to SQLite as a background task after responding — no latency impact.
 
-2. **Workflow B (RAG Faithfulness Evaluator)** runs on an hourly schedule. It fetches unscored rows from `/eval-queue`, sends each `(query, context chunks, answer)` triplet to Gemini Flash for faithfulness scoring (0–10), writes the result back via `/eval-result/{id}`, and posts the score to LangSmith as feedback on the exact trace.
+2. The in-process evaluator (`app/core/evaluator.py`) runs hourly via APScheduler. It fetches unscored rows, sends each `(query, context chunks, answer)` triplet to Gemini Flash for faithfulness scoring (0–10), and writes the result back. Rows with no answer or no retrieved context are marked `SKIP`. Trigger a pass on demand with `POST /eval-run`.
 
-**Faithfulness prompt (LLM-as-judge):**
+**Faithfulness prompt (LLM-as-judge):** see `build_faithfulness_prompt` in `app/core/evaluator.py`. The judge returns `{"score": 0-10, "verdict": "PASS"|"FAIL", "issues": [...]}`.
 
-```
-Score faithfulness 0–10. Does the answer contain ONLY claims supported by the context?
-- 10: Every claim is directly in the context
-- 7–9: Mostly faithful, minor paraphrasing
-- 4–6: Some claims vague or unsupported
-- 0–3: Clear fabrications not in context
-
-Reply ONLY with JSON: {"score": <number>, "issues": ["..."], "verdict": "PASS" or "FAIL"}
-```
-
-**LangSmith result:** every trace shows a Feedback panel with the faithfulness score. Filter runs by `faithfulness < 0.7` to find all hallucinated responses.
-
-**The eval workflow is fully pluggable** — disabling or deleting Workflow B has zero effect on the query path. The `run_id` is always generated by Workflow A regardless.
+**Fully pluggable** — set `EVAL_ENABLED=false` to turn it off; it has zero effect on the query path.
 
 ---
 
@@ -202,13 +195,16 @@ Reply ONLY with JSON: {"score": <number>, "issues": ["..."], "verdict": "PASS" o
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `POST` | `/invoke` | API key | Run a RAG query |
+| `POST` | `/invoke` | API key | Run a RAG query (logs automatically) |
+| `POST` | `/ingest/file` | API key | Upload a PDF/text file → chunk, embed, index |
+| `POST` | `/ingest/text` | API key | Ingest raw text → chunk, embed, index |
 | `GET` | `/documents` | API key | List indexed documents |
 | `GET` | `/health` | none | Health check |
-| `POST` | `/log-query` | none | Log a query (called by n8n sidecar) |
-| `GET` | `/eval-queue` | none | Fetch unscored rows (called by eval workflow) |
+| `POST` | `/eval-run` | none | Trigger a faithfulness-evaluation pass now |
+| `GET` | `/eval-queue` | none | Fetch unscored rows |
 | `PATCH` | `/eval-result/{id}` | none | Write faithfulness score back |
 | `GET` | `/eval-results` | none | All rows with scores (JSON) |
+| `POST` | `/log-query` | none | Manually log a query row |
 | `GET` | `/dashboard` | none | Human-readable query log viewer |
 
 ---
@@ -244,9 +240,11 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 | `QDRANT_COLLECTION_NAME` | `rag_documents` | Qdrant collection |
 | `CHUNK_SIZE` | `1024` | Words per chunk (ingestion) |
 | `CHUNK_OVERLAP` | `128` | Overlap between chunks |
-| `LANGCHAIN_TRACING_V2` | `false` | Enable LangSmith tracing |
-| `LANGCHAIN_PROJECT` | `langgraph-rag` | LangSmith project name |
-| `LANGCHAIN_ENDPOINT` | `https://eu.api.smith.langchain.com` | LangSmith regional API — change to `https://api.smith.langchain.com` if using the US instance |
+| `EMBED_CONCURRENCY` | `5` | Parallel Gemini embed calls during ingestion |
+| `EVAL_ENABLED` | `true` | Run the in-process faithfulness evaluator |
+| `EVAL_INTERVAL_MINUTES` | `60` | Evaluator schedule interval |
+| `EVAL_BATCH` | `50` | Max rows scored per pass |
+| `LANGFUSE_HOST` | `https://cloud.langfuse.com` | Langfuse API host (keys live in `.env.keys`) |
 
 ### `.env.keys` (gitignored — never commit)
 
@@ -255,25 +253,17 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 | `GEMINI_API_KEY` | Gemini API key from Google AI Studio |
 | `QDRANT_API_KEY` | Qdrant auth key (blank = no auth) |
 | `LANGGRAPH_API_KEY` | Backend API key (blank = no auth) |
-| `LANGCHAIN_API_KEY` | LangSmith key — required for faithfulness feedback posting |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | Langfuse tracing keys (blank = tracing off) |
 
 ---
 
 ## n8n Workflows
 
-Query and PDF ingestion are now native FastAPI endpoints (`/invoke`, `/ingest/file`). Only these remain in n8n:
+Query, PDF ingestion, and faithfulness evaluation are now native FastAPI features. The **only** remaining n8n workflow is web-crawl ingestion:
 
 | Workflow | Trigger | What it does |
 |----------|---------|--------------|
 | Web Crawl Ingestion | `POST /webhook/web-crawl` | Crawl site → chunk → embed → Qdrant |
-| RAG Faithfulness Evaluator | Schedule (hourly) | Fetch pending rows → Gemini judge → write score |
-
-**n8n credentials required for Workflow B (Faithfulness Evaluator):**
-
-| Credential name | Type | Field | Value |
-|-----------------|------|-------|-------|
-| `Gemini Query Auth` | Query Auth | param name: `key` | `GEMINI_API_KEY` |
-| `LangSmith API Key` | Header Auth | header: `x-api-key` | `LANGCHAIN_API_KEY` |
 
 ---
 
@@ -368,12 +358,11 @@ docker compose restart qdrant-init
 
 **Dashboard shows no rows**
 
-The sidecar logging in Workflow A may have failed silently. Check:
+Queries are logged as a background task after `/invoke` responds. Confirm rows exist:
 ```bash
 curl http://localhost:8000/eval-queue
-# Also look at n8n execution history for the RAG Query Proxy workflow
 ```
 
 **Faithfulness scores not appearing after an hour**
 
-Confirm Workflow B is activated (published) in n8n. Check that `Gemini Query Auth` and `LangSmith API Key` credentials are configured. Check n8n execution logs for Workflow B.
+Check the backend logs for `faithfulness evaluator scheduled` at startup and `faithfulness eval pass` after each run (`make logs`). Confirm `EVAL_ENABLED=true`. Force a pass with `curl -X POST http://localhost:8000/eval-run`.

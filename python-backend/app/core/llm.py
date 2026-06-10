@@ -14,7 +14,8 @@ Each provider reads its API key from the standard LangChain env var:
   openai       → OPENAI_API_KEY
   groq         → GROQ_API_KEY
 
-All calls are automatically traced in LangSmith when LANGCHAIN_TRACING_V2=true.
+Graph calls are traced in Langfuse via the per-request callback handler
+(see app/observability/tracing.py).
 """
 
 import os

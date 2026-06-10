@@ -1,7 +1,11 @@
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
+logging.basicConfig(level=logging.INFO)
+
 from app.observability.log_store import init_db
+from app.core.evaluator import start_scheduler, stop_scheduler
 from app.api.query import router as query_router
 from app.api.eval import router as eval_router
 from app.api.ingest import router as ingest_router
@@ -10,7 +14,9 @@ from app.api.ingest import router as ingest_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    start_scheduler()
     yield
+    stop_scheduler()
 
 
 app = FastAPI(title="LangGraph RAG Agent", version="0.2.0", lifespan=lifespan)

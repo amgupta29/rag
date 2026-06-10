@@ -5,6 +5,21 @@ Ordered by discovery date, newest first.
 
 ---
 
+## 2026-06-10 — Faithfulness evaluator moved from n8n into the backend
+
+### What changed
+The hourly RAG Faithfulness Evaluator is now native: `app/core/evaluator.py`
+runs an APScheduler interval job (`EVAL_INTERVAL_MINUTES`, default 60) that
+scores unevaluated query_log rows and writes verdicts back. Rows with no answer
+or no retrieved context are marked `SKIP`. Added `POST /eval-run` for on-demand
+passes. The `/judge` endpoint now shares the evaluator's judge logic.
+
+The old n8n evaluator's "Post LangSmith Feedback" step is dropped — tracing is
+on Langfuse now and the step depended on a proxy-generated `run_id` that no
+longer exists. New dep: `apscheduler`. n8n now runs only web-crawl ingestion.
+
+---
+
 ## 2026-06-10 — Query + PDF ingestion moved from n8n to the backend
 
 ### What changed

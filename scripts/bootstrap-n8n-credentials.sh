@@ -9,8 +9,10 @@
 #   N8N_USER=admin@example.com    \
 #   N8N_PASS=yourpassword         \
 #   GEMINI_API_KEY=AIza...        \
-#   LANGCHAIN_API_KEY=ls__...     \
 #   ./scripts/bootstrap-n8n-credentials.sh
+#
+# Only the web-crawl ingestion workflow still runs in n8n, so the only
+# credential it needs is the Gemini key.
 
 set -euo pipefail
 
@@ -18,7 +20,6 @@ N8N_URL="${N8N_URL:-http://localhost:5678}"
 N8N_USER="${N8N_USER:?Set N8N_USER (n8n owner email)}"
 N8N_PASS="${N8N_PASS:?Set N8N_PASS (n8n owner password)}"
 GEMINI_API_KEY="${GEMINI_API_KEY:?Set GEMINI_API_KEY}"
-LANGCHAIN_API_KEY="${LANGCHAIN_API_KEY:-}"   # optional — only needed if LangSmith tracing is on
 
 # ── 1. Authenticate ──────────────────────────────────────────────────────────
 echo "Authenticating with n8n at $N8N_URL…"
@@ -51,17 +52,6 @@ create_if_missing \
   "Gemini API Key" \
   "httpHeaderAuth" \
   "{\"name\":\"key\",\"value\":\"$GEMINI_API_KEY\"}"
-
-# ── 3. LangSmith API key (HTTP Header Auth) — optional ──────────────────────
-if [[ -n "$LANGCHAIN_API_KEY" ]]; then
-  echo "Setting up 'LangSmith API Key'…"
-  create_if_missing \
-    "LangSmith API Key" \
-    "httpHeaderAuth" \
-    "{\"name\":\"x-api-key\",\"value\":\"$LANGCHAIN_API_KEY\"}"
-else
-  echo "  SKIP 'LangSmith API Key' — LANGCHAIN_API_KEY not set"
-fi
 
 rm -f "$COOKIE_JAR"
 echo ""

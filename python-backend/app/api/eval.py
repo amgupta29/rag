@@ -1,12 +1,8 @@
 from fastapi import APIRouter, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-import json
-import re
 
-from langchain_core.messages import HumanMessage
-
-from app.core.llm import llm as _llm
+from app.core.evaluator import judge as _judge, evaluate_pending
 from app.observability.log_store import insert_query, fetch_eval_queue, write_eval_result, fetch_all_results
 from app.observability.dashboard import render_dashboard
 
@@ -64,18 +60,13 @@ async def eval_results(limit: int = 200) -> list[dict]:
 
 @router.post("/judge", response_model=JudgeResponse)
 async def judge(req: JudgeRequest) -> JudgeResponse:
-    result = await _llm.ainvoke([HumanMessage(content=req.prompt)])
-    raw = result.content if hasattr(result, "content") else str(result)
-    try:
-        match = re.search(r'\{[\s\S]*\}', raw)
-        parsed = json.loads(match.group()) if match else {}
-        return JudgeResponse(
-            score=float(parsed.get("score", 5)),
-            verdict=str(parsed.get("verdict", "FAIL")),
-            issues=list(parsed.get("issues", [])),
-        )
-    except Exception:
-        return JudgeResponse(score=5.0, verdict="FAIL", issues=["Judge response parse failed"])
+    return JudgeResponse(**await _judge(req.prompt))
+
+
+@router.post("/eval-run")
+async def eval_run(limit: int = 50) -> dict:
+    """Manually trigger a faithfulness-evaluation pass over pending rows."""
+    return await evaluate_pending(limit)
 
 
 @router.get("/dashboard", response_class=HTMLResponse)

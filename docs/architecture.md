@@ -21,19 +21,20 @@ User / n8n workflow
       │                             │
       │                            END
       │
-      ├── /log-query ──► SQLite query log
-      ├── /eval-queue ──► n8n faithfulness eval workflow
-      ├── /judge ──► LLM-as-judge scoring
+      ├── /ingest/file, /ingest/text ──► chunk → embed → Qdrant
+      ├── /invoke logs to ──► SQLite query log (background task)
+      ├── faithfulness evaluator ──► hourly APScheduler job (LLM-as-judge)
       └── /dashboard ──► HTML eval viewer
 
 External services:
   Qdrant      → vector search
   LLM         → generation + judging (provider-agnostic via LLM_PROVIDER env var)
-  LangSmith   → tracing (optional)
+  Langfuse    → tracing (optional)
+  n8n         → web-crawl ingestion only
 ```
 
 ## Key Design Decisions
 
 - **Provider-agnostic LLM** — switch between Gemini, Anthropic, OpenAI, Groq via env vars, no code changes
 - **Scope resolution before retrieval** — prevents LLM from seeing context it could use to bypass document scoping
-- **n8n for orchestration** — eval pipeline and ingestion run as n8n workflows, not in-process
+- **Backend owns the pipeline** — query, PDF/text ingestion, and faithfulness eval all run in-process; n8n is used only for web-crawl ingestion

@@ -44,13 +44,22 @@
 - Fixed `langgraph-cli[inmem]` missing from requirements and `thinking_budget` param mismatch
 - Updated all stale `backend-agent` references across Makefile, CI, docs, scripts, and n8n workflow JSON
 
+## Phase 7 — v0.2: De-n8n + Langfuse `Jun 10`
+- New repo `rag_v0.2` (clean history) as the v0.2 baseline
+- Swapped LangSmith → **Langfuse** for tracing (per-request callback handler)
+- Pinned the lang* stack (`langchain<0.4`, `langgraph<0.3`, `langfuse<3`) — loose `>=` pins were drifting to incompatible 1.x majors
+- **Query proxy → backend:** `/invoke` now owns input validation, `session_id` defaulting, and background query logging
+- **PDF/text ingestion → backend:** `/ingest/file` + `/ingest/text` (`app/core/ingest.py`), replacing the n8n upload workflow
+- **Faithfulness evaluator → backend:** in-process APScheduler hourly job + `POST /eval-run` (`app/core/evaluator.py`), dropping the n8n workflow and its LangSmith feedback step
+- Remaining in n8n: web-crawl ingestion only
+
 ---
 
 ## What's Next
 
 | Idea | Why |
 |------|-----|
-| **v0.2: Remove n8n, move all orchestration into python-backend** | n8n adds operational overhead and splits logic across two systems. v0.2 will be pure LangGraph — ingestion, query proxy, eval pipeline all in-process. Clone this repo as the baseline and build from there. |
+| **v0.2: Remove n8n** (in progress) | Query, PDF/text ingestion, and the faithfulness evaluator are now in-process (Phase 7). **Remaining:** port the web-crawl workflow into the backend, then n8n can be dropped entirely. |
 | **RAG quality: query routing + structured extraction** | Analytical queries (counts, totals, closing balance) fail with vector search alone. Fix: classify query intent, route aggregation queries to SQL against structured data extracted at ingestion, semantic queries to vector search as today |
 | **Local LLM support (Ollama)** | Run fully offline on Apple Silicon — `qwen2.5:14b` for generation + judging, `mxbai-embed-large` for embeddings. No data leaves the machine. Requires small `llm.py` update + full re-ingestion for new embedding dimensions |
 | ~~**LangGraph Studio**~~ | ✅ Done in Phase 6 |
