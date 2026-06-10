@@ -68,12 +68,28 @@ def _run_id_cell(run_id: str) -> str:
     )
 
 
-def _health_badge(label: str, ok: bool, state: str) -> str:
+def _service_card(s: dict) -> str:
+    ok = s["ok"]
     dot = "bg-green-500" if ok else "bg-gray-300"
     txt = "text-green-700" if ok else "text-gray-500"
+    url = s.get("url")
+    path = s.get("path")
+    if url:
+        shown = url.split("://", 1)[-1]
+        locator = (
+            f'<a href="{_esc(url)}" target="_blank" rel="noopener noreferrer" '
+            f'class="font-mono text-[11px] text-indigo-600 hover:underline break-all">{_esc(shown)}</a>'
+        )
+    elif path:
+        locator = f'<span class="font-mono text-[11px] text-gray-400 break-all">{_esc(path)}</span>'
+    else:
+        locator = '<span class="text-[11px] text-gray-300">—</span>'
     return (
-        f'<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-xs font-medium {txt}">'
-        f'<span class="w-2 h-2 rounded-full {dot}"></span>{_esc(label)} · {_esc(state)}</span>'
+        '<div class="bg-white rounded-lg border border-gray-200 px-3 py-2">'
+        f'<div class="flex items-center gap-1.5 text-xs font-medium {txt}">'
+        f'<span class="w-2 h-2 rounded-full {dot}"></span>{_esc(s["label"])} · {_esc(s["state"])}</div>'
+        f'<div class="mt-0.5">{locator}</div>'
+        '</div>'
     )
 
 
@@ -176,11 +192,9 @@ def _console_section() -> str:
 
 
 def _status_band(system: dict) -> str:
-    badges = "".join(
-        _health_badge(s["label"], s["ok"], s["state"]) for s in system.get("services", [])
-    )
+    cards = "".join(_service_card(s) for s in system.get("services", []))
     return (
-        f'<div class="flex items-center gap-2 flex-wrap mb-4">{badges}</div>'
+        f'<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-4">{cards}</div>'
         + _flow_strip()
     )
 

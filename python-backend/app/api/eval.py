@@ -83,7 +83,7 @@ def _collect_endpoints(request: Request) -> list[dict]:
     return sorted(eps, key=lambda e: (e["path"], e["method"]))
 
 
-async def _service_status() -> tuple[list[dict], int | None]:
+async def _service_status(request: Request) -> tuple[list[dict], int | None]:
     try:
         await _qdrant.get_collections()
         qdrant_ok = True
@@ -94,12 +94,22 @@ async def _service_status() -> tuple[list[dict], int | None]:
     gemini_ok   = bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))
     langfuse_ok = bool(os.getenv("LANGFUSE_PUBLIC_KEY") and os.getenv("LANGFUSE_SECRET_KEY"))
 
+    # URLs reachable from wherever the dashboard itself was opened (localhost or a remote host).
+    host = request.url.hostname or "localhost"
+    scheme = request.url.scheme
+    backend_url  = str(request.base_url).rstrip("/")
+    qdrant_url   = f"{scheme}://{host}:6333/dashboard"
+    langfuse_url = os.getenv("LANGFUSE_HOST", "") or "https://cloud.langfuse.com"
+    sqlite_path  = os.getenv("LOG_DB_PATH", "/app/data/query_log.db")
+
     services = [
-        {"label": "Backend",   "ok": True,        "state": "up"},
-        {"label": "Qdrant",    "ok": qdrant_ok,   "state": "up" if qdrant_ok else "down"},
-        {"label": "Gemini",    "ok": gemini_ok,   "state": "configured" if gemini_ok else "no key"},
-        {"label": "Langfuse",  "ok": langfuse_ok, "state": "configured" if langfuse_ok else "off"},
-        {"label": "SQLite",    "ok": True,        "state": "up"},
+        {"label": "Backend",   "ok": True,        "state": "up",        "url": f"{backend_url}/docs"},
+        {"label": "Qdrant",    "ok": qdrant_ok,   "state": "up" if qdrant_ok else "down", "url": qdrant_url},
+        {"label": "Gemini",    "ok": gemini_ok,   "state": "configured" if gemini_ok else "no key",
+         "url": "https://generativelanguage.googleapis.com"},
+        {"label": "Langfuse",  "ok": langfuse_ok, "state": "configured" if langfuse_ok else "off",
+         "url": langfuse_url if langfuse_ok else None},
+        {"label": "SQLite",    "ok": True,        "state": "up",        "path": sqlite_path},
         {"label": "Evaluator", "ok": _EVAL_ENABLED, "state": schedule_desc() if _EVAL_ENABLED else "off"},
     ]
     return services, documents
@@ -109,7 +119,7 @@ async def _service_status() -> tuple[list[dict], int | None]:
 async def dashboard(request: Request, verdict: str = Query(default="")) -> HTMLResponse:
     filter_val = verdict if verdict in ("PASS", "FAIL", "SKIP", "PENDING") else ""
     rows = fetch_all_results(limit=500)
-    services, documents = await _service_status()
+    services, documents = await _service_status(request)
 
     system = {
         "services":  services,
