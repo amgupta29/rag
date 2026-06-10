@@ -1,13 +1,13 @@
 # LangGraph RAG — Backend
 
-Retrieval-augmented generation backend for the n8n local automation platform, with live faithfulness evaluation and a built-in query log dashboard.
+Retrieval-augmented generation backend with PDF ingestion, live faithfulness evaluation, and a built-in query log dashboard.
 
-- **n8n** (running in `n8n-platform`) handles document ingestion and the user-facing query webhook
-- **LangGraph / FastAPI** (`python-backend`) handles retrieval and answer generation
+- **LangGraph / FastAPI** (`python-backend`) is the primary interface — query, PDF/text ingestion, retrieval, and answer generation all run here
 - **Qdrant** stores 768-dimensional vector embeddings
 - **Gemini** provides embeddings (`gemini-embedding-001`) and LLM responses (`gemini-2.5-flash`)
 - **SQLite** persists every live query and its faithfulness score inside the backend container
-- **LangSmith** receives per-query faithfulness feedback linked by `run_id`
+- **Langfuse** receives per-query traces (graph nodes, latency, token cost)
+- **n8n** (in `n8n-platform`) is now used only for web-crawl ingestion
 
 > **Quick links once running:**
 > | UI | URL |
@@ -22,26 +22,25 @@ Retrieval-augmented generation backend for the n8n local automation platform, wi
 ## Architecture
 
 ```
-n8n-platform (your local n8n instance)
+FastAPI backend (agent:8000) — primary interface
 │
-├── POST /webhook/ingest-pdf          ← ingestion-pipeline-upload workflow
-│       extract PDF → chunk → embed (Gemini) → upsert to Qdrant
+├── POST /ingest/file                 ← PDF/text upload
+│       extract → chunk → embed (Gemini) → upsert to Qdrant
 │
-└── POST /webhook/rag/query           ← RAG Query Proxy workflow (A)
+└── POST /invoke                       ← query
         │
-        ├── generate run_id (UUID)
-        ├── POST http://agent:8000/invoke
-        │       (LangGraph: resolve_scope → retrieve → generate)
+        ├── validate query, default session_id, attach Langfuse trace
+        ├── LangGraph: resolve_scope → retrieve → generate
         │         resolve_scope:       scope retrieval to source_id if provided
         │         retrieve_documents:  embed query → Qdrant similarity search
         │         generate_answer:     Gemini Flash → grounded answer
         │            │
         │            └── Qdrant (http://qdrant:6333)
         │
-        ├── Respond to user  ← response sent here, no latency impact below
-        │
-        └── [sidecar] POST /log-query  → SQLite query_log table
+        └── [background] insert_query  → SQLite query_log table
                       stores query + answer + chunks + run_id
+
+Web-crawl ingestion still runs through n8n (POST /webhook/web-crawl).
 
 ─── up to 1 hour later ───────────────────────────────────────────────────────
 
@@ -108,14 +107,16 @@ On startup, `n8n-setup` automatically imports the RAG workflows into n8n.
 ### 4. Ingest a document
 
 ```bash
-curl -X POST http://localhost:5678/webhook/ingest-pdf \
+curl -X POST http://localhost:8000/ingest/file \
   -F "file=@/path/to/your/document.pdf"
 ```
+
+Returns the generated `source_id`, the `source_name` (filename), and the chunk count.
 
 ### 5. Query the RAG
 
 ```bash
-curl -X POST http://localhost:5678/webhook/rag/query \
+curl -X POST http://localhost:8000/invoke \
   -H "Content-Type: application/json" \
   -d '{"query": "What is this document about?"}'
 ```
@@ -260,11 +261,12 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 
 ## n8n Workflows
 
-| Workflow | ID | Trigger | What it does |
-|----------|----|---------|--------------|
-| RAG Query Proxy | `5NlyQXXUJJvhq0hd` | `POST /webhook/rag/query` | Validate → generate `run_id` → call backend → respond → log sidecar |
-| RAG Faithfulness Evaluator | `iCa697vGYTzeiX8f` | Schedule (hourly) | Fetch pending rows → Gemini judge → write score → LangSmith feedback |
-| Ingestion Pipeline | — | `POST /webhook/ingest-pdf` | PDF → chunk → embed → Qdrant |
+Query and PDF ingestion are now native FastAPI endpoints (`/invoke`, `/ingest/file`). Only these remain in n8n:
+
+| Workflow | Trigger | What it does |
+|----------|---------|--------------|
+| Web Crawl Ingestion | `POST /webhook/web-crawl` | Crawl site → chunk → embed → Qdrant |
+| RAG Faithfulness Evaluator | Schedule (hourly) | Fetch pending rows → Gemini judge → write score |
 
 **n8n credentials required for Workflow B (Faithfulness Evaluator):**
 

@@ -5,6 +5,21 @@ Ordered by discovery date, newest first.
 
 ---
 
+## 2026-06-10 — Query + PDF ingestion moved from n8n to the backend
+
+### What changed
+The n8n RAG Query Proxy and PDF Ingestion Pipeline workflows were removed.
+Both are now native FastAPI endpoints:
+- `POST /invoke` — folds in the proxy's input validation, `session_id`
+  defaulting, and query logging (logging now runs as a background task).
+- `POST /ingest/file` and `/ingest/text` — PDF/text → chunk → embed → Qdrant,
+  ported from `ingestion-pipeline-upload` into `app/core/ingest.py`.
+
+n8n now handles only web-crawl ingestion and the hourly faithfulness evaluator.
+New deps: `pypdf`, `python-multipart`. Observability switched to Langfuse.
+
+---
+
 ## 2026-06-09 — Ingestion: HTML Named Entities Not Decoded in Crawled Text
 
 ### What was observed

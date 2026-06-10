@@ -1,7 +1,9 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel
+from datetime import datetime, timezone
 from uuid import UUID
+import json
 import os
 
 from langchain_core.runnables import RunnableConfig
@@ -9,6 +11,7 @@ from langchain_core.runnables import RunnableConfig
 from app.agent.graph import graph
 from app.core.tools import list_documents
 from app.observability.tracing import get_trace_handler
+from app.observability.log_store import insert_query
 
 router = APIRouter()
 
@@ -39,22 +42,42 @@ class QueryResponse(BaseModel):
 
 
 @router.post("/invoke", response_model=QueryResponse, dependencies=[Depends(_verify_key)])
-async def invoke(req: QueryRequest) -> QueryResponse:
-    handler = get_trace_handler(session_id=req.session_id, user_id=req.user_id)
+async def invoke(req: QueryRequest, background: BackgroundTasks) -> QueryResponse:
+    query = req.query.strip()
+    if not query:
+        raise HTTPException(status_code=422, detail="query must be a non-empty string")
+    session_id = req.session_id or f"sess_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+
+    handler = get_trace_handler(session_id=session_id, user_id=req.user_id)
     config = RunnableConfig(
         run_id=UUID(req.run_id) if req.run_id else None,
         callbacks=[handler] if handler else [],
     )
     result = await graph.ainvoke(
-        {"query": req.query, "session_id": req.session_id, "source_id": req.source_id},
+        {"query": query, "session_id": session_id, "source_id": req.source_id},
         config=config,
     )
+
+    documents = result.get("documents", [])
+    background.add_task(
+        insert_query,
+        {
+            "query":          query,
+            "answer":         result["answer"],
+            "documents_json": json.dumps(documents),
+            "source_id":      req.source_id,
+            "session_id":     session_id,
+            "run_id":         req.run_id,
+            "queried_at":     datetime.now(timezone.utc).isoformat(),
+        },
+    )
+
     return QueryResponse(
         answer=result["answer"],
         sources=result.get("sources", []),
         grounded=result.get("grounded", False),
-        session_id=req.session_id,
-        documents=result.get("documents", []),
+        session_id=session_id,
+        documents=documents,
         run_id=req.run_id,
     )
 

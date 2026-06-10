@@ -9,6 +9,8 @@ langchain-community>=0.3.7,<0.4
 qdrant-client==1.11.3
 python-dotenv==1.0.1
 pydantic==2.9.2
+pypdf==5.1.0
+python-multipart==0.0.12
 
 # Observability
 langfuse>=2.0.0,<3.0.0
