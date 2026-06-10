@@ -97,6 +97,84 @@ def _flow_strip() -> str:
     )
 
 
+def _console_section() -> str:
+    inp = "border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400"
+    btn = "px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 transition shrink-0"
+    btn2 = "px-3 py-1.5 rounded-lg text-sm font-medium bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 transition"
+    return f"""
+    <div class="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 mb-6">
+      <div class="flex items-center justify-between mb-3">
+        <p class="text-xs text-gray-500 uppercase tracking-wide">Console</p>
+        <input id="api-key" type="password" placeholder="X-API-Key (only if auth on)" class="{inp} w-52"/>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <form onsubmit="return runQuery(event)" class="flex gap-2">
+          <input id="q-query" class="{inp} flex-1" placeholder="Ask a question…" required/>
+          <input id="q-source" class="{inp} w-32" placeholder="source_id"/>
+          <button class="{btn}">Query</button>
+        </form>
+        <form onsubmit="return runWeb(event)" class="flex gap-2">
+          <input id="w-url" class="{inp} flex-1" placeholder="https://site to crawl" required/>
+          <button class="{btn}">Crawl</button>
+        </form>
+        <form onsubmit="return runText(event)" class="flex gap-2">
+          <input id="t-text" class="{inp} flex-1" placeholder="Paste text to ingest…" required/>
+          <input id="t-name" class="{inp} w-32" placeholder="source_name"/>
+          <button class="{btn}">Add text</button>
+        </form>
+        <form onsubmit="return runFile(event)" class="flex gap-2 items-center">
+          <input id="f-file" type="file" class="{inp} flex-1 file:mr-2 file:rounded file:border-0 file:bg-indigo-50 file:px-2 file:py-0.5 file:text-indigo-700"/>
+          <button class="{btn}">Upload</button>
+        </form>
+      </div>
+      <div class="flex gap-2 mt-3 flex-wrap">
+        <button onclick="runGet('/documents')" class="{btn2}">List documents</button>
+        <button onclick="runGet('/eval-queue')" class="{btn2}">Eval queue</button>
+        <button onclick="runGet('/eval-results?limit=5')" class="{btn2}">Recent results</button>
+        <button onclick="runPost('/eval-run')" class="{btn2}">Run eval pass</button>
+      </div>
+      <pre id="console-out" class="mt-3 bg-gray-900 text-gray-100 text-xs rounded-lg p-3 overflow-auto max-h-72 whitespace-pre-wrap" style="font-family:var(--font-mono,monospace)">ready — pick an action above</pre>
+    </div>
+    <script>
+      function _auth(extra) {{
+        const k = document.getElementById('api-key').value.trim();
+        const h = extra || {{}};
+        if (k) h['X-API-Key'] = k;
+        return h;
+      }}
+      function _show(x) {{
+        const o = document.getElementById('console-out');
+        o.textContent = (typeof x === 'string') ? x : JSON.stringify(x, null, 2);
+      }}
+      async function _go(p) {{
+        _show('…');
+        try {{
+          const r = await p;
+          const txt = await r.text();
+          let body; try {{ body = JSON.parse(txt); }} catch {{ body = txt; }}
+          _show(typeof body === 'string' ? (r.status + '  ' + body) : body);
+        }} catch (e) {{ _show('error: ' + e.message); }}
+      }}
+      function _json(path, obj) {{
+        return fetch(path, {{ method: 'POST', headers: _auth({{'Content-Type':'application/json'}}), body: JSON.stringify(obj) }});
+      }}
+      const _v = id => document.getElementById(id).value;
+      function runQuery(e) {{ e.preventDefault();
+        _go(_json('/invoke', {{ query: _v('q-query'), source_id: _v('q-source') }})); return false; }}
+      function runWeb(e) {{ e.preventDefault();
+        _go(_json('/ingest/web', {{ url: _v('w-url') }})); return false; }}
+      function runText(e) {{ e.preventDefault();
+        _go(_json('/ingest/text', {{ text: _v('t-text'), source_name: _v('t-name') || 'pasted-text' }})); return false; }}
+      function runFile(e) {{ e.preventDefault();
+        const f = document.getElementById('f-file').files[0];
+        if (!f) {{ _show('pick a file first'); return false; }}
+        const fd = new FormData(); fd.append('file', f);
+        _go(fetch('/ingest/file', {{ method: 'POST', headers: _auth(), body: fd }})); return false; }}
+      function runGet(path) {{ _go(fetch(path, {{ headers: _auth() }})); }}
+      function runPost(path) {{ _go(fetch(path, {{ method: 'POST', headers: _auth() }})); }}
+    </script>"""
+
+
 def _status_band(system: dict) -> str:
     badges = "".join(
         _health_badge(s["label"], s["ok"], s["state"]) for s in system.get("services", [])
@@ -240,7 +318,7 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
         '</div>'
     )
 
-    row_count_note = f'<p class="text-xs text-gray-400 mt-2">Showing {len(display_rows)} of {total} rows · auto-refreshes every 60 s</p>'
+    row_count_note = f'<p class="text-xs text-gray-400 mt-2">Showing {len(display_rows)} of {total} rows · auto-refreshes every 60 s while the console is idle</p>'
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -249,7 +327,6 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>RAG Backend · Status</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <meta http-equiv="refresh" content="60"/>
 </head>
 <body class="bg-gray-50 min-h-screen">
   <div class="max-w-screen-2xl mx-auto px-6 py-8">
@@ -269,6 +346,9 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
     <!-- Stats -->
     {stats_html}
 
+    <!-- Console -->
+    {_console_section()}
+
     <!-- Endpoints -->
     {_endpoints_section((system or {}).get("endpoints", []))}
 
@@ -280,5 +360,13 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
     {row_count_note}
 
   </div>
+  <script>
+    // Soft auto-refresh: only reload while the console output is untouched,
+    // so an in-progress query/result is never wiped out.
+    setInterval(function () {{
+      var o = document.getElementById('console-out');
+      if (o && o.textContent.indexOf('ready —') === 0) location.reload();
+    }}, 60000);
+  </script>
 </body>
 </html>"""
