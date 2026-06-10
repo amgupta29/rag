@@ -1,0 +1,103 @@
+"""Web-crawl ingestion — BFS crawl within a domain, extract main text, ingest.
+
+Built fresh (not ported from n8n): trafilatura handles boilerplate/entity
+decoding, and the chunk→embed→upsert path is reused from app.core.ingest.
+"""
+
+import logging
+import os
+import uuid
+from collections import deque
+from urllib.parse import urldefrag, urljoin, urlparse
+
+import httpx
+import trafilatura
+from selectolax.parser import HTMLParser
+from tld import get_fld
+
+from app.core.ingest import ingest_text
+
+_log = logging.getLogger("rag.crawl")
+
+_MAX_DEPTH = int(os.getenv("WEB_CRAWL_MAX_DEPTH", "2"))
+_MAX_PAGES = int(os.getenv("WEB_CRAWL_MAX_PAGES", "100"))
+_UA = "rag_v0.2-crawler/1.0"
+
+
+def _domain(url: str) -> str | None:
+    return get_fld(url, fail_silently=True) or (urlparse(url).netloc or None)
+
+
+def _normalize(url: str) -> str:
+    """Drop the fragment so #a and #b aren't crawled as distinct pages."""
+    return urldefrag(url)[0].rstrip("/")
+
+
+def _links(html: str, base_url: str) -> list[str]:
+    out = []
+    for a in HTMLParser(html).css("a[href]"):
+        href = a.attributes.get("href")
+        if not href or href.startswith(("mailto:", "tel:", "javascript:")):
+            continue
+        out.append(_normalize(urljoin(base_url, href)))
+    return out
+
+
+async def crawl_and_ingest(
+    seed_url: str,
+    max_depth: int | None = None,
+    max_pages: int | None = None,
+) -> dict:
+    max_depth = _MAX_DEPTH if max_depth is None else max_depth
+    max_pages = _MAX_PAGES if max_pages is None else max_pages
+
+    seed = _normalize(seed_url)
+    root_domain = _domain(seed)
+    if not root_domain:
+        return {"seed_url": seed_url, "error": "could not parse domain", "pages": 0}
+
+    crawl_id = str(uuid.uuid4())
+    visited: set[str] = set()
+    queue: deque[tuple[str, int]] = deque([(seed, 0)])
+    pages = chunks = 0
+
+    async with httpx.AsyncClient(
+        follow_redirects=True, timeout=30, headers={"User-Agent": _UA}
+    ) as client:
+        while queue and pages < max_pages:
+            url, depth = queue.popleft()
+            if url in visited:
+                continue
+            visited.add(url)
+
+            try:
+                resp = await client.get(url)
+            except httpx.HTTPError as e:
+                _log.warning("crawl fetch failed %s: %s", url, e)
+                continue
+            if resp.status_code != 200 or "text/html" not in resp.headers.get("content-type", ""):
+                continue
+
+            html = resp.text
+            text = trafilatura.extract(html, include_comments=False, include_tables=True)
+            if text and text.strip():
+                result = await ingest_text(
+                    text, source_name=url, source_id=crawl_id, mime_type="text/html"
+                )
+                pages += 1
+                chunks += result.get("chunks", 0)
+
+            if depth < max_depth:
+                for link in _links(html, url):
+                    if link not in visited and _domain(link) == root_domain:
+                        queue.append((link, depth + 1))
+
+    summary = {
+        "crawl_id": crawl_id,
+        "seed_url": seed,
+        "domain": root_domain,
+        "pages": pages,
+        "chunks": chunks,
+    }
+    _log.info("web crawl complete: %s", summary)
+    return summary

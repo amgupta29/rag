@@ -12,6 +12,8 @@ pydantic==2.9.2
 pypdf==5.1.0
 python-multipart==0.0.12
 apscheduler==3.10.4
+trafilatura>=1.12,<2
+selectolax>=0.3.21
 
 # Observability
 langfuse>=2.0.0,<3.0.0

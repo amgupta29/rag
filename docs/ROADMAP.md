@@ -51,7 +51,8 @@
 - **Query proxy → backend:** `/invoke` now owns input validation, `session_id` defaulting, and background query logging
 - **PDF/text ingestion → backend:** `/ingest/file` + `/ingest/text` (`app/core/ingest.py`), replacing the n8n upload workflow
 - **Faithfulness evaluator → backend:** in-process APScheduler hourly job + `POST /eval-run` (`app/core/evaluator.py`), dropping the n8n workflow and its LangSmith feedback step
-- Remaining in n8n: web-crawl ingestion only
+- **Web-crawl ingestion → backend:** `POST /ingest/web` (`app/core/crawl.py`) — built fresh with `trafilatura` (not ported), BFS within-domain, reuses the shared ingest path
+- **n8n fully removed** — deleted `n8n-workflows/`, `bootstrap-n8n-credentials.sh`, and the `import-workflows` Make targets. The RAG system is now a single Compose stack (`agent` + `qdrant`)
 
 ---
 
@@ -59,7 +60,7 @@
 
 | Idea | Why |
 |------|-----|
-| **v0.2: Remove n8n** (in progress) | Query, PDF/text ingestion, and the faithfulness evaluator are now in-process (Phase 7). **Remaining:** port the web-crawl workflow into the backend, then n8n can be dropped entirely. |
+| ~~**v0.2: Remove n8n**~~ | ✅ Done in Phase 7 — query, all ingestion (PDF/text/web), and the evaluator run in-process; n8n is gone. |
 | **RAG quality: query routing + structured extraction** | Analytical queries (counts, totals, closing balance) fail with vector search alone. Fix: classify query intent, route aggregation queries to SQL against structured data extracted at ingestion, semantic queries to vector search as today |
 | **Local LLM support (Ollama)** | Run fully offline on Apple Silicon — `qwen2.5:14b` for generation + judging, `mxbai-embed-large` for embeddings. No data leaves the machine. Requires small `llm.py` update + full re-ingestion for new embedding dimensions |
 | ~~**LangGraph Studio**~~ | ✅ Done in Phase 6 |

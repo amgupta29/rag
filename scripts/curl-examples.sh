@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # curl-examples.sh — quick reference for testing the RAG stack
 #
-# FastAPI is the primary interface for query + PDF ingestion (no n8n needed).
-# n8n is still used only for web-crawl ingestion (see n8n-workflows/).
+# FastAPI is the only interface — query, file ingestion, and web-crawl
+# ingestion all run in the backend. n8n is no longer used.
 
 BASE=http://localhost:8000
 
@@ -32,6 +32,11 @@ curl -s -X POST "$BASE/ingest/text" \
   -H "Content-Type: application/json" \
   -d '{"text": "Some content to embed", "source_name": "note.txt"}' | python3 -m json.tool
 
+# Ingest a website (BFS crawl within the domain)
+curl -s -X POST "$BASE/ingest/web" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://example.com", "max_depth": 2, "max_pages": 50}' | python3 -m json.tool
+
 # List ingested documents
 curl -s "$BASE/documents" | python3 -m json.tool
 
@@ -42,9 +47,3 @@ curl -s "$BASE/eval-queue" | python3 -m json.tool
 
 # Dashboard (open in browser)
 echo "Dashboard: $BASE/dashboard"
-
-# ── Web-crawl ingestion (still via n8n) ───────────────────────────────────────
-
-# curl -s -X POST http://localhost:5678/webhook/web-crawl \
-#   -H "Content-Type: application/json" \
-#   -d '{"url": "https://example.com", "max_depth": 2}'

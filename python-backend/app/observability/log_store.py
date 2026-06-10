@@ -1,10 +1,10 @@
 """
 Lightweight SQLite-backed store for RAG query logs and faithfulness eval scores.
 
-Endpoints that use this:
-  POST /log-query      — called by n8n proxy after every live query
-  GET  /eval-queue     — called by n8n eval workflow to fetch unevaluated rows
-  PATCH /eval-result/{id} — called by n8n eval workflow to write scores back
+Endpoints / callers that use this:
+  /invoke              — logs every query as a background task
+  GET  /eval-queue     — the faithfulness evaluator fetches unevaluated rows
+  PATCH /eval-result/{id} — the evaluator writes scores back
   GET  /eval-results   — diagnostic: all rows with scores
 """
 

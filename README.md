@@ -7,7 +7,6 @@ Retrieval-augmented generation backend with PDF ingestion, live faithfulness eva
 - **Gemini** provides embeddings (`gemini-embedding-001`) and LLM responses (`gemini-2.5-flash`)
 - **SQLite** persists every live query and its faithfulness score inside the backend container
 - **Langfuse** receives per-query traces (graph nodes, latency, token cost)
-- **n8n** (in `n8n-platform`) is now used only for web-crawl ingestion
 
 > **Quick links once running:**
 > | UI | URL |
@@ -15,7 +14,6 @@ Retrieval-augmented generation backend with PDF ingestion, live faithfulness eva
 > | Query log dashboard | http://localhost:8000/dashboard |
 > | FastAPI docs (Swagger) | http://localhost:8000/docs |
 > | Qdrant vector browser | http://localhost:6333/dashboard |
-> | n8n canvas | http://localhost:5678 |
 
 ---
 
@@ -40,7 +38,7 @@ FastAPI backend (agent:8000) — primary interface
         └── [background] insert_query  → SQLite query_log table
                       stores query + answer + chunks + run_id
 
-Web-crawl ingestion still runs through n8n (POST /webhook/web-crawl).
+POST /ingest/web crawls a domain (BFS) → extract → chunk → embed → Qdrant.
 
 ─── hourly, in-process (APScheduler) ─────────────────────────────────────────
 
@@ -59,7 +57,6 @@ Faithfulness evaluator (app/core/evaluator.py)
 ## Prerequisites
 
 - [Docker](https://docs.docker.com/get-docker/) + Docker Compose v2
-- `n8n-platform` already running (provides n8n + postgres)
 - A [Gemini API key](https://aistudio.google.com/apikey)
 - (Optional) A [Langfuse account](https://cloud.langfuse.com/) for query tracing
 
@@ -95,26 +92,22 @@ make start
 
 On first start, `qdrant-init` creates the `rag_documents` collection (768-dim, Cosine). Idempotent on restart.
 
-### 3. Start n8n-platform
-
-In the `n8n-platform` directory:
+### 3. Ingest a document
 
 ```bash
-docker compose up -d
-```
-
-On startup, `n8n-setup` automatically imports the RAG workflows into n8n.
-
-### 4. Ingest a document
-
-```bash
+# a PDF or text file…
 curl -X POST http://localhost:8000/ingest/file \
   -F "file=@/path/to/your/document.pdf"
+
+# …or crawl a website (BFS within the domain)
+curl -X POST http://localhost:8000/ingest/web \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://example.com", "max_depth": 2, "max_pages": 50}'
 ```
 
-Returns the generated `source_id`, the `source_name` (filename), and the chunk count.
+Returns the generated `source_id`, the `source_name`, and the chunk count.
 
-### 5. Query the RAG
+### 4. Query the RAG
 
 ```bash
 curl -X POST http://localhost:8000/invoke \
@@ -136,7 +129,7 @@ Every query is automatically logged to the database. Open the dashboard to see i
 http://localhost:8000/dashboard
 ```
 
-### 6. Faithfulness evaluation
+### 5. Faithfulness evaluation
 
 The evaluator runs automatically inside the backend on an hourly schedule (`EVAL_INTERVAL_MINUTES`, set `EVAL_ENABLED=false` to disable). It scores every logged query for hallucination and writes the result to SQLite. To score pending rows immediately:
 
@@ -198,6 +191,7 @@ Every live query is scored for hallucination risk automatically, without affecti
 | `POST` | `/invoke` | API key | Run a RAG query (logs automatically) |
 | `POST` | `/ingest/file` | API key | Upload a PDF/text file → chunk, embed, index |
 | `POST` | `/ingest/text` | API key | Ingest raw text → chunk, embed, index |
+| `POST` | `/ingest/web` | API key | Crawl a domain (BFS) → extract, chunk, embed, index |
 | `GET` | `/documents` | API key | List indexed documents |
 | `GET` | `/health` | none | Health check |
 | `POST` | `/eval-run` | none | Trigger a faithfulness-evaluation pass now |
@@ -257,58 +251,39 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 
 ---
 
-## n8n Workflows
-
-Query, PDF ingestion, and faithfulness evaluation are now native FastAPI features. The **only** remaining n8n workflow is web-crawl ingestion:
-
-| Workflow | Trigger | What it does |
-|----------|---------|--------------|
-| Web Crawl Ingestion | `POST /webhook/web-crawl` | Crawl site → chunk → embed → Qdrant |
-
----
-
 ## Production Deployment (DigitalOcean)
 
-The RAG stack and n8n-platform are kept as separate Compose stacks connected by a shared Docker network (`n8n-shared`). This lets n8n reach `agent` and `qdrant` by service name, which works on both Linux (DO) and macOS (Docker Desktop).
+The whole RAG system is now one Compose stack (`infra/docker-compose.yml`) — no external services to co-deploy.
 
 ### First-time setup
 
 ```bash
 # 1. Clone repo on the droplet and copy secrets
-git clone <repo> /opt/langrapgh-rag && cd /opt/langrapgh-rag
-scp .env.keys user@droplet:/opt/langrapgh-rag/.env.keys
+git clone <repo> /opt/rag_v0.2 && cd /opt/rag_v0.2
+scp .env.keys user@droplet:/opt/rag_v0.2/.env.keys
 
-# 2. Deploy RAG stack (creates n8n-shared network)
+# 2. Deploy
 ./deploy.sh
-
-# 3. Deploy n8n-platform (joins n8n-shared)
-./deploy.sh --n8n-dir /opt/n8n-platform_v1
-
-# 4. Bootstrap n8n credentials (run once after n8n owner account is created)
-N8N_URL=http://<droplet-ip>:5678 \
-N8N_USER=admin@example.com \
-N8N_PASS=yourpassword \
-GEMINI_API_KEY=$(grep GEMINI_API_KEY .env.keys | cut -d= -f2) \
-./scripts/bootstrap-n8n-credentials.sh
 ```
 
 ### Subsequent deploys
 
 ```bash
-./deploy.sh                          # RAG stack only (git pull + rebuild)
-./deploy.sh --n8n-dir /opt/n8n-platform_v1   # both stacks
+./deploy.sh    # git pull + rebuild + restart
 ```
 
-### Network architecture
+### Stack
 
 ```
-n8n-shared (Docker network, name: n8n-shared)
-  ├── rag-n8n (n8n-platform)      ← queries agent:8000, qdrant:6333
-  ├── agent (python-backend/)     ← FastAPI + LangGraph
+infra-stack
+  ├── agent (python-backend/)     ← FastAPI + LangGraph, ingestion, eval scheduler
   └── qdrant                      ← vector store
 ```
 
-Both stacks define `n8n-shared: name: n8n-shared`. Docker creates the network once — whichever stack starts first owns it, the second joins it.
+> **Note:** the compose network is still named `n8n-shared` for backward
+> compatibility with a co-located v0.1 stack. Renaming it (and the `qdrant` /
+> `langgraph-agent` container names, which currently collide with v0.1) is a
+> pending infra cleanup.
 
 ---
 
@@ -336,13 +311,9 @@ docker compose ps
 curl http://localhost:6333/healthz
 ```
 
-**n8n workflows not imported / missing**
+**Web crawl returns `pages: 0`**
 
-Ensure n8n-platform's `n8n-setup` ran successfully:
-```bash
-# from n8n-platform directory
-docker compose logs n8n-setup
-```
+The seed URL may have returned non-HTML, redirected off-domain, or `trafilatura` found no main content. Check the backend logs for `crawl fetch failed`, and confirm the URL serves HTML at `max_depth: 0`.
 
 **`Wrong input: Vector dimension error: expected dim: 768, got 3072`**
 

@@ -5,6 +5,27 @@ Ordered by discovery date, newest first.
 
 ---
 
+## 2026-06-10 — Web-crawl ingestion moved to the backend; n8n fully removed
+
+### What changed
+`POST /ingest/web` (`app/core/crawl.py`) does a BFS crawl within a domain,
+extracts main text with `trafilatura`, and reuses the shared chunk→embed→upsert
+path. Built fresh rather than ported from the n8n workflow — `trafilatura`
+handles boilerplate and HTML-entity decoding (the latter was a recurring bug in
+the n8n crawler, see the 2026-06-09 entry).
+
+With this, n8n is no longer part of the RAG system. Deleted `n8n-workflows/`,
+`scripts/bootstrap-n8n-credentials.sh`, and the `import-workflows`/`reimport`
+Make targets; `deploy.sh` no longer co-deploys n8n-platform. New deps:
+`trafilatura`, `selectolax`.
+
+### Known follow-ups
+- The compose network is still named `n8n-shared`, and the `qdrant` /
+  `langgraph-agent` container names collide with the v0.1 stack. Renaming both
+  is pending infra cleanup.
+
+---
+
 ## 2026-06-10 — Faithfulness evaluator moved from n8n into the backend
 
 ### What changed

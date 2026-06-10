@@ -44,10 +44,13 @@ Copy `../.env.example` and fill in:
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/invoke` | Run a query through the RAG pipeline |
+| `POST` | `/invoke` | Run a query through the RAG pipeline (logs automatically) |
+| `POST` | `/ingest/file` | Upload a PDF/text file → chunk, embed, index |
+| `POST` | `/ingest/text` | Ingest raw text |
+| `POST` | `/ingest/web` | Crawl a domain (BFS) → extract, chunk, embed, index |
 | `GET` | `/documents` | List ingested documents |
 | `GET` | `/health` | Health check |
-| `POST` | `/log-query` | Log a query (called by n8n) |
+| `POST` | `/eval-run` | Trigger a faithfulness-evaluation pass now |
 | `GET` | `/eval-queue` | Fetch unevaluated rows |
 | `PATCH` | `/eval-result/{id}` | Write faithfulness score |
 | `POST` | `/judge` | LLM-as-judge scoring |

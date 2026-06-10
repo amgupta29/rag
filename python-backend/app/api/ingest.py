@@ -4,6 +4,7 @@ from pydantic import BaseModel
 import os
 
 from app.core.ingest import extract_pdf_text, ingest_text
+from app.core.crawl import crawl_and_ingest
 
 router = APIRouter()
 
@@ -20,6 +21,12 @@ class IngestTextRequest(BaseModel):
     text: str
     source_name: str = "pasted-text"
     source_id: str = ""
+
+
+class IngestWebRequest(BaseModel):
+    url: str
+    max_depth: int | None = None
+    max_pages: int | None = None
 
 
 @router.post("/ingest/file", dependencies=[Depends(_verify_key)])
@@ -49,3 +56,13 @@ async def ingest_raw_text(req: IngestTextRequest) -> dict:
     if not req.text.strip():
         raise HTTPException(status_code=422, detail="text must be non-empty")
     return await ingest_text(req.text, source_name=req.source_name, source_id=req.source_id)
+
+
+@router.post("/ingest/web", dependencies=[Depends(_verify_key)])
+async def ingest_web(req: IngestWebRequest) -> dict:
+    if not req.url.lower().startswith(("http://", "https://")):
+        raise HTTPException(status_code=422, detail="url must start with http:// or https://")
+    result = await crawl_and_ingest(req.url, max_depth=req.max_depth, max_pages=req.max_pages)
+    if result.get("error"):
+        raise HTTPException(status_code=422, detail=result["error"])
+    return result

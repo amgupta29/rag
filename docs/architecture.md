@@ -3,7 +3,7 @@
 ## Overview
 
 ```
-User / n8n workflow
+User / client
       │
       ▼
  FastAPI (python-backend/)
@@ -22,6 +22,7 @@ User / n8n workflow
       │                            END
       │
       ├── /ingest/file, /ingest/text ──► chunk → embed → Qdrant
+      ├── /ingest/web ──► BFS crawl → extract → chunk → embed → Qdrant
       ├── /invoke logs to ──► SQLite query log (background task)
       ├── faithfulness evaluator ──► hourly APScheduler job (LLM-as-judge)
       └── /dashboard ──► HTML eval viewer
@@ -30,11 +31,10 @@ External services:
   Qdrant      → vector search
   LLM         → generation + judging (provider-agnostic via LLM_PROVIDER env var)
   Langfuse    → tracing (optional)
-  n8n         → web-crawl ingestion only
 ```
 
 ## Key Design Decisions
 
 - **Provider-agnostic LLM** — switch between Gemini, Anthropic, OpenAI, Groq via env vars, no code changes
 - **Scope resolution before retrieval** — prevents LLM from seeing context it could use to bypass document scoping
-- **Backend owns the pipeline** — query, PDF/text ingestion, and faithfulness eval all run in-process; n8n is used only for web-crawl ingestion
+- **Backend owns the entire pipeline** — query, PDF/text/web ingestion, and faithfulness eval all run in-process; n8n has been fully removed
