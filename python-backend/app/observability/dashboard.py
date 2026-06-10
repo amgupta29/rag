@@ -68,13 +68,12 @@ def _run_id_cell(run_id: str) -> str:
     )
 
 
-def _health_badge(label: str, ok: bool) -> str:
-    dot = "bg-green-500" if ok else "bg-red-500"
-    txt = "text-green-700" if ok else "text-red-700"
-    state = "up" if ok else "down"
+def _health_badge(label: str, ok: bool, state: str) -> str:
+    dot = "bg-green-500" if ok else "bg-gray-300"
+    txt = "text-green-700" if ok else "text-gray-500"
     return (
         f'<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-xs font-medium {txt}">'
-        f'<span class="w-2 h-2 rounded-full {dot}"></span>{_esc(label)} · {state}</span>'
+        f'<span class="w-2 h-2 rounded-full {dot}"></span>{_esc(label)} · {_esc(state)}</span>'
     )
 
 
@@ -99,19 +98,42 @@ def _flow_strip() -> str:
 
 
 def _status_band(system: dict) -> str:
-    qdrant_ok = system.get("qdrant_ok", False)
-    eval_on = system.get("eval_enabled", False)
-    interval = system.get("eval_interval", 60)
-    eval_label = f"Evaluator · every {interval}m" if eval_on else "Evaluator · off"
-    badges = (
-        '<div class="flex items-center gap-2 flex-wrap mb-4">'
-        + _health_badge("Backend", True)
-        + _health_badge("Qdrant", qdrant_ok)
-        + f'<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-xs font-medium text-gray-600">'
-          f'<span class="w-2 h-2 rounded-full {"bg-green-500" if eval_on else "bg-gray-300"}"></span>{eval_label}</span>'
-        + '</div>'
+    badges = "".join(
+        _health_badge(s["label"], s["ok"], s["state"]) for s in system.get("services", [])
     )
-    return badges + _flow_strip()
+    return (
+        f'<div class="flex items-center gap-2 flex-wrap mb-4">{badges}</div>'
+        + _flow_strip()
+    )
+
+
+def _endpoints_section(endpoints: list[dict]) -> str:
+    if not endpoints:
+        return ""
+    method_color = {
+        "GET":   "bg-blue-50 text-blue-700",
+        "POST":  "bg-green-50 text-green-700",
+        "PATCH": "bg-amber-50 text-amber-700",
+        "PUT":   "bg-amber-50 text-amber-700",
+        "DELETE": "bg-red-50 text-red-700",
+    }
+    cells = []
+    for ep in endpoints:
+        m = ep["method"]
+        badge = method_color.get(m, "bg-gray-100 text-gray-600")
+        cells.append(
+            f'<div class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-gray-100 bg-white">'
+            f'<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold {badge} w-14 text-center shrink-0">{_esc(m)}</span>'
+            f'<span class="font-mono text-xs text-gray-700">{_esc(ep["path"])}</span>'
+            f'<span class="text-xs text-gray-400 ml-auto">{_esc(ep.get("name",""))}</span>'
+            f'</div>'
+        )
+    return (
+        '<div class="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 mb-6">'
+        '<p class="text-xs text-gray-500 uppercase tracking-wide mb-3">Endpoints</p>'
+        f'<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">{"".join(cells)}</div>'
+        '</div>'
+    )
 
 
 def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | None = None) -> str:
@@ -246,6 +268,9 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
 
     <!-- Stats -->
     {stats_html}
+
+    <!-- Endpoints -->
+    {_endpoints_section((system or {}).get("endpoints", []))}
 
     <!-- Filters -->
     {filter_bar}
