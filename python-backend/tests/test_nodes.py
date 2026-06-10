@@ -1,48 +1,63 @@
+from types import SimpleNamespace
 import pytest
 from unittest.mock import AsyncMock, patch
 
-
-@pytest.mark.asyncio
-async def test_rewrite_query_returns_string():
-    from app.agent.nodes import rewrite_query
-
-    mock_response = AsyncMock()
-    mock_response.content = "  optimised search query  "
-
-    with patch("app.agent.nodes._llm") as mock_llm:
-        mock_chain = AsyncMock()
-        mock_chain.ainvoke = AsyncMock(return_value=mock_response)
-        mock_llm.__or__ = lambda self, other: mock_chain
-
-        result = await rewrite_query({"query": "what is langraph?"})
-
-    assert isinstance(result["rewritten_query"], str)
-    assert result["rewritten_query"] == "optimised search query"
+from app.agent import nodes
 
 
 @pytest.mark.asyncio
-async def test_grade_documents_empty_docs_returns_irrelevant():
-    from app.agent.nodes import grade_documents
-
-    result = await grade_documents({"documents": [], "query": "anything"})
-    assert result["documents_relevant"] is False
+async def test_resolve_scope_never_blocks():
+    out = await nodes.resolve_scope({"query": "anything"})
+    assert out["needs_clarification"] is False
+    assert out["available_documents"] == []
 
 
 @pytest.mark.asyncio
-async def test_grade_hallucination_yes_path():
-    from app.agent.nodes import grade_hallucination
+async def test_retrieve_documents_passes_source_id_and_returns_docs():
+    hits = [{"chunk_text": "c", "source_name": "a.pdf", "source_id": "1"}]
+    with patch.object(nodes, "vector_search", new=AsyncMock(return_value=hits)) as mvs:
+        out = await nodes.retrieve_documents({"query": "q", "source_id": "a.pdf"})
 
-    mock_response = AsyncMock()
-    mock_response.content = "yes"
+    assert out["documents"] == hits
+    mvs.assert_awaited_once()
+    assert mvs.await_args.kwargs["source_id"] == "a.pdf"
 
-    with patch("app.agent.nodes._llm") as mock_llm:
-        mock_chain = AsyncMock()
-        mock_chain.ainvoke = AsyncMock(return_value=mock_response)
-        mock_llm.__or__ = lambda self, other: mock_chain
 
-        result = await grade_hallucination({
-            "documents": [{"chunk_text": "The sky is blue."}],
-            "answer": "The sky is blue."
-        })
+@pytest.mark.asyncio
+async def test_retrieve_documents_blank_source_id_becomes_none():
+    with patch.object(nodes, "vector_search", new=AsyncMock(return_value=[])) as mvs:
+        await nodes.retrieve_documents({"query": "q", "source_id": ""})
+    assert mvs.await_args.kwargs["source_id"] is None
 
-    assert result["grounded"] is True
+
+@pytest.mark.asyncio
+async def test_request_clarification_lists_available_documents():
+    out = await nodes.request_clarification(
+        {"available_documents": [{"source_name": "a.pdf"}, {"source_name": "b.pdf"}]}
+    )
+    assert "a.pdf" in out["answer"] and "b.pdf" in out["answer"]
+    assert out["grounded"] is True
+    assert out["sources"] == []
+
+
+class _Pipe:
+    """Stand-in for the prompt so `_generate_prompt | _llm` yields our mock chain."""
+    def __init__(self, chain):
+        self._chain = chain
+
+    def __or__(self, other):
+        return self._chain
+
+
+@pytest.mark.asyncio
+async def test_generate_answer_strips_and_builds_sources():
+    docs = [{"chunk_text": "alpha", "source_name": "a.pdf", "source_id": "1"}]
+    chain = AsyncMock()
+    chain.ainvoke = AsyncMock(return_value=SimpleNamespace(content="  the answer  "))
+
+    with patch.object(nodes, "_generate_prompt", _Pipe(chain)):
+        out = await nodes.generate_answer({"documents": docs, "query": "q"})
+
+    assert out["answer"] == "the answer"
+    assert out["grounded"] is True
+    assert out["sources"] == [{"index": 1, "source_name": "a.pdf", "source_id": "1"}]
