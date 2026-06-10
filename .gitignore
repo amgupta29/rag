@@ -1,7 +1,6 @@
 # Environment variables — never commit secrets
-.env
+# .env holds non-secret config (safe to commit); .env.keys holds secrets (never)
 .env.keys
-!.env.example
 !.env.keys.example
 
 # Client secrets / credentials
