@@ -209,7 +209,7 @@ Query logs are stored in a SQLite database persisted via Docker volume at `/app/
 
 ```bash
 # Access the live database from your host machine
-docker exec -it langgraph-agent sqlite3 /app/data/query_log.db
+docker exec -it rag-agent sqlite3 /app/data/query_log.db
 
 # Useful queries
 SELECT query, eval_score, eval_verdict FROM query_log ORDER BY queried_at DESC LIMIT 10;
@@ -274,16 +274,14 @@ scp .env.keys user@droplet:/opt/rag_v0.2/.env.keys
 
 ### Stack
 
-```
-infra-stack
-  ├── agent (python-backend/)     ← FastAPI + LangGraph, ingestion, eval scheduler
-  └── qdrant                      ← vector store
-```
+Compose project `rag_v0.2` on the `rag-net` network — fully isolated from any
+other stack (no shared names, so it never collides with a v0.1 deployment):
 
-> **Note:** the compose network is still named `n8n-shared` for backward
-> compatibility with a co-located v0.1 stack. Renaming it (and the `qdrant` /
-> `langgraph-agent` container names, which currently collide with v0.1) is a
-> pending infra cleanup.
+```
+rag_v0.2  (network: rag-net)
+  ├── rag-agent   (python-backend/)  ← FastAPI + LangGraph, ingestion, eval scheduler
+  └── rag-qdrant                     ← vector store
+```
 
 ---
 

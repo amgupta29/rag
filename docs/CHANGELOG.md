@@ -5,6 +5,28 @@ Ordered by discovery date, newest first.
 
 ---
 
+## 2026-06-10 — Isolated the Compose stack; fixed broken qdrant-init
+
+### What changed
+The stack now uses a distinct Compose project (`rag_v0.2`), network (`rag-net`),
+and container names (`rag-agent`, `rag-qdrant`, `rag-qdrant-init`). Previously it
+shared the default `infra` project name and `qdrant`/`langgraph-agent` container
+names with the v0.1 repo, so `make start` errored with a container-name conflict.
+
+### Bug found
+`qdrant-init` never actually created the collection — the folded `command: >`
+was being passed as separate argv tokens, so `curl` ran with no URL. It went
+unnoticed because the old shared volume already had the collection. On the fresh
+isolated volume it surfaced (`Collection rag_documents doesn't exist`, ingest →
+500). Rewrote it as a clean `sh -c` script and made it idempotent on an existing
+collection (accept HTTP 409 alongside 200/400).
+
+### Note
+v0.2 now has its own Qdrant volume — it starts empty; re-ingest documents via
+`/ingest/file` etc. v0.1's data is untouched in its own volume.
+
+---
+
 ## 2026-06-10 — Web-crawl ingestion moved to the backend; n8n fully removed
 
 ### What changed
@@ -20,9 +42,8 @@ Make targets; `deploy.sh` no longer co-deploys n8n-platform. New deps:
 `trafilatura`, `selectolax`.
 
 ### Known follow-ups
-- The compose network is still named `n8n-shared`, and the `qdrant` /
-  `langgraph-agent` container names collide with the v0.1 stack. Renaming both
-  is pending infra cleanup.
+- ~~The compose network/container names collide with the v0.1 stack.~~ Resolved
+  the same day — see the stack-isolation entry above.
 
 ---
 
