@@ -69,3 +69,4 @@
 | **Faithfulness alerting** | Slack/email when avg score drops below threshold |
 | **Re-ingestion deduplication** | Re-uploading a PDF currently creates duplicate chunks |
 | **Broader eval coverage** | Add relevance and completeness scoring alongside faithfulness |
+| **Dashboard flow strip auto-derives from the graph** | The `/dashboard` flow strip (`_flow_strip()` in `dashboard.py`) is hand-drawn, so it drifts if a graph node is added/removed. Derive the query lane from `graph.get_graph()` so it stays in sync automatically |
