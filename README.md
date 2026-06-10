@@ -40,7 +40,7 @@ FastAPI backend (agent:8000) — primary interface
 
 POST /ingest/web crawls a domain (BFS) → extract → chunk → embed → Qdrant.
 
-─── hourly, in-process (APScheduler) ─────────────────────────────────────────
+─── daily, in-process (APScheduler) ──────────────────────────────────────────
 
 Faithfulness evaluator (app/core/evaluator.py)
         │
@@ -131,7 +131,7 @@ http://localhost:8000/dashboard
 
 ### 5. Faithfulness evaluation
 
-The evaluator runs automatically inside the backend on an hourly schedule (`EVAL_INTERVAL_MINUTES`, set `EVAL_ENABLED=false` to disable). It scores every logged query for hallucination and writes the result to SQLite. To score pending rows immediately:
+The evaluator runs automatically inside the backend once a day at `EVAL_DAILY_HOUR` (03:00 UTC by default; set `EVAL_ENABLED=false` to disable, or blank out `EVAL_DAILY_HOUR` to fall back to `EVAL_INTERVAL_MINUTES`). It scores every logged query for hallucination and writes the result to SQLite. To score pending rows immediately:
 
 ```bash
 curl -X POST http://localhost:8000/eval-run
@@ -176,7 +176,7 @@ Every live query is scored for hallucination risk automatically, without affecti
 
 1. Every `/invoke` logs `{query, answer, chunks, run_id}` to SQLite as a background task after responding — no latency impact.
 
-2. The in-process evaluator (`app/core/evaluator.py`) runs hourly via APScheduler. It fetches unscored rows, sends each `(query, context chunks, answer)` triplet to Gemini Flash for faithfulness scoring (0–10), and writes the result back. Rows with no answer or no retrieved context are marked `SKIP`. Trigger a pass on demand with `POST /eval-run`.
+2. The in-process evaluator (`app/core/evaluator.py`) runs once a day via APScheduler (a fixed-hour cron job). It fetches unscored rows, sends each `(query, context chunks, answer)` triplet to Gemini Flash for faithfulness scoring (0–10), and writes the result back. Rows with no answer or no retrieved context are marked `SKIP`. Trigger a pass on demand with `POST /eval-run`.
 
 **Faithfulness prompt (LLM-as-judge):** see `build_faithfulness_prompt` in `app/core/evaluator.py`. The judge returns `{"score": 0-10, "verdict": "PASS"|"FAIL", "issues": [...]}`.
 
@@ -236,7 +236,8 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 | `CHUNK_OVERLAP` | `128` | Overlap between chunks |
 | `EMBED_CONCURRENCY` | `5` | Parallel Gemini embed calls during ingestion |
 | `EVAL_ENABLED` | `true` | Run the in-process faithfulness evaluator |
-| `EVAL_INTERVAL_MINUTES` | `60` | Evaluator schedule interval |
+| `EVAL_DAILY_HOUR` | `3` | Hour (UTC) for the daily eval run; blank → use the interval below |
+| `EVAL_INTERVAL_MINUTES` | `60` | Eval interval when `EVAL_DAILY_HOUR` is blank |
 | `EVAL_BATCH` | `50` | Max rows scored per pass |
 | `LANGFUSE_HOST` | `https://cloud.langfuse.com` | Langfuse API host (keys live in `.env.keys`) |
 

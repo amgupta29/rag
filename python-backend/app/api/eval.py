@@ -5,7 +5,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
-from app.core.evaluator import judge as _judge, evaluate_pending, _EVAL_ENABLED, _EVAL_INTERVAL_MIN
+from app.core.evaluator import judge as _judge, evaluate_pending, _EVAL_ENABLED, schedule_desc
 from app.core.tools import list_documents, _qdrant
 from app.observability.log_store import insert_query, fetch_eval_queue, write_eval_result, fetch_all_results
 from app.observability.dashboard import render_dashboard
@@ -100,7 +100,7 @@ async def _service_status() -> tuple[list[dict], int | None]:
         {"label": "Gemini",    "ok": gemini_ok,   "state": "configured" if gemini_ok else "no key"},
         {"label": "Langfuse",  "ok": langfuse_ok, "state": "configured" if langfuse_ok else "off"},
         {"label": "SQLite",    "ok": True,        "state": "up"},
-        {"label": "Evaluator", "ok": _EVAL_ENABLED, "state": f"every {_EVAL_INTERVAL_MIN}m" if _EVAL_ENABLED else "off"},
+        {"label": "Evaluator", "ok": _EVAL_ENABLED, "state": schedule_desc() if _EVAL_ENABLED else "off"},
     ]
     return services, documents
 

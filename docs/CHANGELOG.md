@@ -5,6 +5,19 @@ Ordered by discovery date, newest first.
 
 ---
 
+## 2026-06-10 — Evaluator now runs once a day (fixed-hour cron)
+
+### What changed
+Added `EVAL_DAILY_HOUR` (default `3`). When set, the in-process evaluator
+runs as a daily APScheduler cron job at that UTC hour instead of the
+`EVAL_INTERVAL_MINUTES` interval. A fixed wall-clock time is steadier than an
+interval, which drifts whenever the container restarts. Leave `EVAL_DAILY_HOUR`
+blank to fall back to the interval. Dashboard badge and startup log show the
+resolved schedule via `schedule_desc()`. `POST /eval-run` still triggers a pass
+on demand.
+
+---
+
 ## 2026-06-10 — Isolated the Compose stack; fixed broken qdrant-init
 
 ### What changed

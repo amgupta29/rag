@@ -24,7 +24,7 @@ User / client
       ├── /ingest/file, /ingest/text ──► chunk → embed → Qdrant
       ├── /ingest/web ──► BFS crawl → extract → chunk → embed → Qdrant
       ├── /invoke logs to ──► SQLite query log (background task)
-      ├── faithfulness evaluator ──► hourly APScheduler job (LLM-as-judge)
+      ├── faithfulness evaluator ──► scheduled APScheduler job (LLM-as-judge, daily by default)
       └── /dashboard ──► HTML eval viewer
 
 External services:

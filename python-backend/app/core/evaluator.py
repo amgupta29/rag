@@ -20,10 +20,17 @@ from app.observability.log_store import fetch_eval_queue, write_eval_result
 _log = logging.getLogger("rag.evaluator")
 
 _EVAL_INTERVAL_MIN = int(os.getenv("EVAL_INTERVAL_MINUTES", "60"))
+_EVAL_DAILY_HOUR   = os.getenv("EVAL_DAILY_HOUR", "")  # e.g. "3" → daily at 03:00 UTC; overrides the interval
 _EVAL_ENABLED      = os.getenv("EVAL_ENABLED", "true").lower() in ("1", "true", "yes")
 _EVAL_BATCH        = int(os.getenv("EVAL_BATCH", "50"))
 
 _scheduler: AsyncIOScheduler | None = None
+
+
+def schedule_desc() -> str:
+    if _EVAL_DAILY_HOUR.strip():
+        return f"daily at {int(_EVAL_DAILY_HOUR):02d}:00 UTC"
+    return f"every {_EVAL_INTERVAL_MIN}m"
 
 
 def build_faithfulness_prompt(query: str, answer: str, documents: list[dict]) -> str:
@@ -98,16 +105,19 @@ def start_scheduler() -> None:
     if _scheduler is not None:
         return
     _scheduler = AsyncIOScheduler(timezone="UTC")
+    if _EVAL_DAILY_HOUR.strip():
+        trigger_args = {"trigger": "cron", "hour": int(_EVAL_DAILY_HOUR), "minute": 0}
+    else:
+        trigger_args = {"trigger": "interval", "minutes": _EVAL_INTERVAL_MIN}
     _scheduler.add_job(
         evaluate_pending,
-        "interval",
-        minutes=_EVAL_INTERVAL_MIN,
         id="faithfulness_eval",
         max_instances=1,
         coalesce=True,
+        **trigger_args,
     )
     _scheduler.start()
-    _log.info("faithfulness evaluator scheduled every %d min", _EVAL_INTERVAL_MIN)
+    _log.info("faithfulness evaluator scheduled %s", schedule_desc())
 
 
 def stop_scheduler() -> None:
