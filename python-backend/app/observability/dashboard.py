@@ -134,6 +134,26 @@ def _service_card(s: dict) -> str:
     )
 
 
+def _section(title: str) -> str:
+    return f'<h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mt-8 mb-3">{title}</h2>'
+
+
+def _health_strip(services: list[dict], documents, total: int, pending: int) -> str:
+    pills = "".join(
+        '<span class="inline-flex items-center gap-1.5 text-xs text-gray-600">'
+        f'<span class="w-2 h-2 rounded-full {"bg-green-500" if s["ok"] else "bg-gray-300"}"></span>{_esc(s["label"])}</span>'
+        for s in services
+    )
+    docs = documents if documents is not None else "—"
+    return (
+        '<div class="flex items-center gap-x-5 gap-y-2 flex-wrap mb-6 pb-4 border-b border-gray-200">'
+        f'<div class="flex items-center gap-4 flex-wrap">{pills}</div>'
+        '<span class="text-gray-300 hidden sm:inline">|</span>'
+        f'<span class="text-xs text-gray-500">{docs} documents · {pending} pending · {total} queries</span>'
+        '</div>'
+    )
+
+
 def _flow_strip() -> str:
     def lane(name: str, color: str, steps: list[str]) -> str:
         chips = '<span class="text-gray-300 px-1">→</span>'.join(
@@ -158,49 +178,60 @@ def _console_section() -> str:
     inp = "border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400"
     btn = "px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 transition shrink-0"
     btn2 = "px-3 py-1.5 rounded-lg text-sm font-medium bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 transition"
+    grp = "text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5"
     return f"""
-    <div class="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 mb-6">
-      <div class="flex items-center justify-between mb-3">
-        <p class="text-xs text-gray-500 uppercase tracking-wide">Console</p>
+    <div class="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4">
+      <div class="flex items-center justify-end mb-3">
         <input id="api-key" type="password" placeholder="X-API-Key (only if auth on)" class="{inp} w-52"/>
       </div>
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <form onsubmit="return runQuery(event)" class="flex gap-2">
-          <input id="q-query" class="{inp} flex-1" placeholder="Ask a question…" required/>
-          <input id="q-source" class="{inp} w-32" placeholder="source_id"/>
-          <button class="{btn}">Query</button>
-        </form>
-        <form onsubmit="return runWeb(event)" class="flex gap-2">
-          <input id="w-url" class="{inp} flex-1" placeholder="https://site to crawl" required/>
-          <input id="w-depth" type="number" min="0" class="{inp} w-24" placeholder="depth" title="crawl depth (blank → 2; clamped to the server ceiling)"/>
-          <input id="w-pages" type="number" min="1" class="{inp} w-24" placeholder="pages" title="max pages (blank → 100; clamped to the server ceiling)"/>
-          <button class="{btn}">Crawl</button>
-        </form>
-        <form onsubmit="return runText(event)" class="flex gap-2">
-          <input id="t-text" class="{inp} flex-1" placeholder="Paste text to ingest…" required/>
-          <input id="t-name" class="{inp} w-32" placeholder="source_name"/>
-          <button class="{btn}">Add text</button>
-        </form>
+
+      <p class="{grp}">Ask</p>
+      <form onsubmit="return runQuery(event)" class="flex gap-2 mb-4">
+        <input id="q-query" class="{inp} flex-1" placeholder="Ask a question…" required/>
+        <input id="q-source" class="{inp} w-36" placeholder="source_id (optional)"/>
+        <button class="{btn}">Query</button>
+      </form>
+
+      <p class="{grp}">Ingest</p>
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-2 mb-4">
         <form onsubmit="return runFile(event)" class="flex gap-2 items-center">
           <input id="f-file" type="file" class="{inp} flex-1 file:mr-2 file:rounded file:border-0 file:bg-indigo-50 file:px-2 file:py-0.5 file:text-indigo-700"/>
           <button class="{btn}">Upload</button>
         </form>
+        <form onsubmit="return runText(event)" class="flex gap-2">
+          <input id="t-text" class="{inp} flex-1" placeholder="Paste text…" required/>
+          <input id="t-name" class="{inp} w-28" placeholder="name"/>
+          <button class="{btn}">Add</button>
+        </form>
+        <form onsubmit="return runWeb(event)" class="flex gap-2">
+          <input id="w-url" class="{inp} flex-1" placeholder="https://site to crawl" required/>
+          <input id="w-depth" type="number" min="0" class="{inp} w-16" placeholder="depth" title="crawl depth (blank → 2; clamped to ceiling)"/>
+          <input id="w-pages" type="number" min="1" class="{inp} w-16" placeholder="pages" title="max pages (blank → 100; clamped to ceiling)"/>
+          <button class="{btn}">Crawl</button>
+        </form>
       </div>
-      <div class="flex gap-2 mt-3 flex-wrap">
+
+      <p class="{grp}">Evaluate &amp; data</p>
+      <div class="flex gap-2 mb-4 flex-wrap">
+        <button onclick="runPost('/eval-run')" class="{btn2}">Run eval pass</button>
+        <button onclick="runPost('/eval-run?force=true')" class="{btn2}">Re-score all</button>
         <button onclick="runGet('/documents')" class="{btn2}">List documents</button>
         <button onclick="runGet('/eval-queue')" class="{btn2}">Eval queue</button>
         <button onclick="runGet('/eval-results?limit=5')" class="{btn2}">Recent results</button>
-        <button onclick="runPost('/eval-run')" class="{btn2}">Run eval pass</button>
-        <button onclick="runPost('/eval-run?force=true')" class="{btn2}">Re-score all</button>
         <button onclick="runGet('/data/checkpoint')" class="{btn2}">Checkpoint</button>
       </div>
-      <div class="flex gap-2 mt-2 flex-wrap items-center">
-        <span class="text-xs text-gray-500">Roll back — delete data after:</span>
-        <input id="purge-after" class="{inp} w-64" placeholder="ISO timestamp (from Checkpoint)"/>
-        <button onclick="previewPurge()" class="{btn2}">Preview</button>
-        <button onclick="doPurge()" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-red-50 text-red-700 border border-red-200 hover:bg-red-100">Purge</button>
+
+      <div class="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 mb-3">
+        <p class="text-[11px] font-semibold text-red-700 uppercase tracking-wide mb-1.5">Danger zone — roll back</p>
+        <div class="flex gap-2 flex-wrap items-center">
+          <span class="text-xs text-red-700">delete data after:</span>
+          <input id="purge-after" class="{inp} w-64" placeholder="ISO timestamp (from Checkpoint)"/>
+          <button onclick="previewPurge()" class="{btn2}">Preview</button>
+          <button onclick="doPurge()" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-red-600 text-white hover:bg-red-700">Purge</button>
+        </div>
       </div>
-      <pre id="console-out" class="mt-3 bg-gray-900 text-gray-100 text-xs rounded-lg p-3 overflow-auto max-h-72 whitespace-pre-wrap" style="font-family:var(--font-mono,monospace)">ready — pick an action above</pre>
+
+      <pre id="console-out" class="bg-gray-900 text-gray-100 text-xs rounded-lg p-3 overflow-auto max-h-72 whitespace-pre-wrap" style="font-family:var(--font-mono,monospace)">ready — pick an action above</pre>
     </div>
     <script>
       function _auth(extra) {{
@@ -255,14 +286,6 @@ def _console_section() -> str:
         _go(_json('/data/purge-after', {{ after: t, dry_run: false }}));
       }}
     </script>"""
-
-
-def _status_band(system: dict) -> str:
-    cards = "".join(_service_card(s) for s in system.get("services", []))
-    return (
-        f'<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-4">{cards}</div>'
-        + _flow_strip()
-    )
 
 
 def _endpoints_section(endpoints: list[dict]) -> str:
@@ -329,19 +352,7 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
     else:
         display_rows = [r for r in rows if (r.get("eval_verdict") or "") == verdict_filter]
 
-    # ── stat cards ──────────────────────────────────────────────────────────────
-    def stat(label: str, value: str, sub: str = "", color: str = "indigo") -> str:
-        return (
-            f'<div class="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4">'
-            f'<p class="text-xs text-gray-500 uppercase tracking-wide mb-1">{label}</p>'
-            f'<p class="text-2xl font-bold text-{color}-600">{value}</p>'
-            f'{"<p class=text-xs text-gray-400 mt-0.5>" + sub + "</p>" if sub else ""}'
-            f'</div>'
-        )
-
-    avg_display = f"{avg_score:.1f}/10" if avg_score is not None else "—"
     rate_display = f"{pass_rate:.0f}%" if pass_rate is not None else "—"
-    score_color = "green" if avg_score and avg_score >= 7 else ("yellow" if avg_score and avg_score >= 4 else "red")
 
     # ── metric-average panel ─────────────────────────────────────────────────────
     def metric_tile(label: str, key: str) -> str:
@@ -374,18 +385,11 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
         + '</div>'
     )
 
-    doc_count = (system or {}).get("documents")
-    docs_display = str(doc_count) if doc_count is not None else "—"
-
-    stats_html = (
-        f'<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">'
-        + stat("Documents", docs_display, "indexed in Qdrant", color="indigo")
-        + stat("Total Queries", str(total), color="gray")
-        + stat("Pending", str(pending), "awaiting judgement", color="yellow")
-        + stat("Skipped", str(skipped), "no context chunks", color="gray")
-        + stat("Avg Score", avg_display, f"out of {len(scores)} runs", color=score_color)
-        + stat("Pass Rate", rate_display, f"{passed}/{len(scored)} scored", color="green" if pass_rate and pass_rate >= 70 else "red")
-        + '</div>'
+    rate_color = "green" if pass_rate and pass_rate >= 70 else ("red" if pass_rate is not None else "gray")
+    quality_summary = (
+        '<p class="text-xs text-gray-500 mb-3">'
+        f'Pass rate <span class="font-semibold text-{rate_color}-600">{rate_display}</span> · '
+        f'{len(scored)} scored · {pending} pending · {skipped} skipped</p>'
     )
 
     # ── filter bar ──────────────────────────────────────────────────────────────
@@ -471,36 +475,38 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
   <div class="max-w-screen-2xl mx-auto px-6 py-8">
 
     <!-- Header -->
-    <div class="flex items-center justify-between mb-6">
-      <div>
-        <h1 class="text-2xl font-bold text-gray-900">RAG Backend · Status</h1>
-        <p class="text-sm text-gray-500 mt-0.5">Live services, ingestion &amp; faithfulness evaluation</p>
-      </div>
+    <div class="flex items-center justify-between mb-4">
+      <h1 class="text-2xl font-bold text-gray-900">RAG Backend · Status</h1>
       <a href="/dashboard" class="text-xs text-indigo-600 hover:underline">↺ Refresh now</a>
     </div>
 
-    <!-- Status + flow -->
-    {_status_band(system or {})}
+    <!-- Compact health bar -->
+    {_health_strip((system or {}).get("services", []), (system or {}).get("documents"), total, pending)}
 
-    <!-- Stats -->
-    {stats_html}
-
-    <!-- Metric averages -->
-    <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">Evaluation metrics (avg)</p>
+    <!-- Evaluation -->
+    {_section("Evaluation")}
+    {quality_summary}
     {metric_panel}
 
     <!-- Console -->
+    {_section("Console")}
     {_console_section()}
 
-    <!-- Endpoints -->
-    {_endpoints_section((system or {}).get("endpoints", []))}
-
-    <!-- Filters -->
+    <!-- Query log -->
+    {_section("Query log")}
     {filter_bar}
-
-    <!-- Table -->
     {table_html}
     {row_count_note}
+
+    <!-- Reference (collapsible) -->
+    <details class="mt-10">
+      <summary class="cursor-pointer text-sm font-semibold text-gray-700 uppercase tracking-wide select-none">Reference — pipeline, services &amp; endpoints</summary>
+      <div class="mt-4">
+        {_flow_strip()}
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-4">{"".join(_service_card(s) for s in (system or {}).get("services", []))}</div>
+        {_endpoints_section((system or {}).get("endpoints", []))}
+      </div>
+    </details>
 
   </div>
   <script>
