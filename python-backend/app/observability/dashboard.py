@@ -172,6 +172,8 @@ def _console_section() -> str:
         </form>
         <form onsubmit="return runWeb(event)" class="flex gap-2">
           <input id="w-url" class="{inp} flex-1" placeholder="https://site to crawl" required/>
+          <input id="w-depth" type="number" min="0" class="{inp} w-24" placeholder="depth" title="crawl depth (blank → default 2)"/>
+          <input id="w-pages" type="number" min="1" class="{inp} w-24" placeholder="pages" title="max pages (blank → default 100)"/>
           <button class="{btn}">Crawl</button>
         </form>
         <form onsubmit="return runText(event)" class="flex gap-2">
@@ -220,7 +222,11 @@ def _console_section() -> str:
       function runQuery(e) {{ e.preventDefault();
         _go(_json('/invoke', {{ query: _v('q-query'), source_id: _v('q-source') }})); return false; }}
       function runWeb(e) {{ e.preventDefault();
-        _go(_json('/ingest/web', {{ url: _v('w-url') }})); return false; }}
+        var body = {{ url: _v('w-url') }};
+        var d = _v('w-depth'), p = _v('w-pages');
+        if (d !== '') body.max_depth = parseInt(d, 10);
+        if (p !== '') body.max_pages = parseInt(p, 10);
+        _go(_json('/ingest/web', body)); return false; }}
       function runText(e) {{ e.preventDefault();
         _go(_json('/ingest/text', {{ text: _v('t-text'), source_name: _v('t-name') || 'pasted-text' }})); return false; }}
       function runFile(e) {{ e.preventDefault();
