@@ -5,6 +5,30 @@ Ordered by discovery date, newest first.
 
 ---
 
+## 2026-06-11 — Evaluation beyond faithfulness
+
+### What changed
+The evaluator now scores four LLM-judge metrics per query instead of one:
+faithfulness, relevance, context (retrieval quality), and attribution.
+Attribution is the product-spec-critical check faithfulness misses — it
+verifies each spec is tied to the correct product, using the chunk's product
+label. `evaluate_row()` runs all four in parallel; overall verdict passes only
+if every metric does. Scores stored in a new `eval_metrics` JSON column (added
+by ALTER migration) and shown as F/R/C/A chips on the dashboard.
+
+Added a golden regression suite (`tests/test_golden.py` +
+`tests/golden/product_specs.jsonl`): curated questions with expected and
+**forbidden** substrings, run against the live backend. `expect_not_contains`
+deterministically catches cross-product contamination. Skipped until populated.
+
+### Note
+Built eval-first, before the product-spec chunking change, so the chunker's
+impact on attribution can be measured rather than asserted. A relevance-judge
+miscalibration was observed (scored a clearly-relevant answer 5/10) — the
+golden suite is the deterministic counterweight to LLM-judge noise.
+
+---
+
 ## 2026-06-10 — Evaluator now runs once a day (fixed-hour cron)
 
 ### What changed

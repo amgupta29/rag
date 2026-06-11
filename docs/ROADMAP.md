@@ -68,5 +68,6 @@
 | **Multi-turn memory** | `session_id` is tracked but not used in retrieval yet |
 | **Faithfulness alerting** | Slack/email when avg score drops below threshold |
 | **Re-ingestion deduplication** | Re-uploading a PDF currently creates duplicate chunks |
-| **Broader eval coverage** | Add relevance and completeness scoring alongside faithfulness |
+| ~~**Broader eval coverage**~~ | ✅ Evaluator now scores faithfulness + relevance + context + attribution per query, plus a golden regression suite (`tests/test_golden.py`). Next: completeness scoring + populate the golden set from the real catalog |
+| **Product-spec chunking** (next) | Per-product segmentation + `{product_id, product_name, section}` metadata + product-filtered retrieval, so specs are attributable. Eval framework is now in place to measure the before/after. Needs the target site to tune the segmenter |
 | **Dashboard flow strip auto-derives from the graph** | The `/dashboard` flow strip (`_flow_strip()` in `dashboard.py`) is hand-drawn, so it drifts if a graph node is added/removed. Derive the query lane from `graph.get_graph()` so it stays in sync automatically |

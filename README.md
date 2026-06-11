@@ -168,19 +168,22 @@ Built-in Qdrant UI. Browse the `rag_documents` collection, inspect individual ve
 
 ---
 
-## Faithfulness Evaluation
+## Evaluation
 
-Every live query is scored for hallucination risk automatically, without affecting response latency.
+Two complementary layers — automatic LLM-judge scoring on live traffic, and a deterministic golden regression suite.
 
-**How it works:**
+**Live metrics (`app/core/evaluator.py`).** Every `/invoke` logs `{query, answer, chunks}` to SQLite as a background task. Once a day (fixed-hour cron, or `POST /eval-run` on demand) the evaluator scores each unscored row on four LLM-judge metrics, in parallel:
 
-1. Every `/invoke` logs `{query, answer, chunks, run_id}` to SQLite as a background task after responding — no latency impact.
+| Metric | Question it answers |
+|--------|---------------------|
+| `faithfulness` | Is the answer grounded in the retrieved context? |
+| `relevance` | Does the answer actually address the question? |
+| `context` | Were the retrieved chunks on-target (retrieval quality)? |
+| `attribution` | Is each spec tied to the **correct product**? (faithfulness misses this) |
 
-2. The in-process evaluator (`app/core/evaluator.py`) runs once a day via APScheduler (a fixed-hour cron job). It fetches unscored rows, sends each `(query, context chunks, answer)` triplet to Gemini Flash for faithfulness scoring (0–10), and writes the result back. Rows with no answer or no retrieved context are marked `SKIP`. Trigger a pass on demand with `POST /eval-run`.
+Each metric passes at/above `EVAL_PASS_THRESHOLD`; the overall verdict is `PASS` only if all pass. Per-metric scores show as `F`/`R`/`C`/`A` chips on the dashboard. Set `EVAL_ENABLED=false` to disable — zero effect on the query path.
 
-**Faithfulness prompt (LLM-as-judge):** see `build_faithfulness_prompt` in `app/core/evaluator.py`. The judge returns `{"score": 0-10, "verdict": "PASS"|"FAIL", "issues": [...]}`.
-
-**Fully pluggable** — set `EVAL_ENABLED=false` to turn it off; it has zero effect on the query path.
+**Golden regression suite (`tests/test_golden.py`).** A curated set of `(question → expected/forbidden substrings)` in `tests/golden/product_specs.jsonl`, run against the live backend. `expect_not_contains` deterministically catches cross-product contamination. Skipped until you populate it after ingesting your catalog.
 
 ---
 
@@ -238,6 +241,7 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 | `EVAL_ENABLED` | `true` | Run the in-process faithfulness evaluator |
 | `EVAL_DAILY_HOUR` | `3` | Hour (UTC) for the daily eval run; blank → use the interval below |
 | `EVAL_INTERVAL_MINUTES` | `60` | Eval interval when `EVAL_DAILY_HOUR` is blank |
+| `EVAL_PASS_THRESHOLD` | `7` | Per-metric score (0–10) at/above which a metric passes |
 | `EVAL_BATCH` | `50` | Max rows scored per pass |
 | `LANGFUSE_HOST` | `https://cloud.langfuse.com` | Langfuse API host (keys live in `.env.keys`) |
 

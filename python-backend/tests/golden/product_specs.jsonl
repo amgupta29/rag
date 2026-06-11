@@ -1,0 +1,12 @@
+# Golden regression set for product-spec Q&A. One JSON object per line.
+# Lines starting with '#' and blank lines are ignored.
+#
+# Fields:
+#   question          (required) the user query
+#   source_id         (optional) scope retrieval to a product/source
+#   expect_contains   (optional) every string must appear in the answer (case-insensitive)
+#   expect_not_contains (optional) none may appear — catches cross-product contamination
+#
+# Populate after ingesting the target site. Examples (delete once real ones exist):
+# {"question": "What is the max operating temperature of the TS-200?", "source_id": "TS-200", "expect_contains": ["200"], "expect_not_contains": ["400"]}
+# {"question": "Is the TS-200 compatible with oil?", "source_id": "TS-200", "expect_contains": ["not"], "expect_not_contains": ["compatible with oil and fuel"]}
