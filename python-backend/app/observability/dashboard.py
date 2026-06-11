@@ -36,6 +36,28 @@ def _score_bar(score: float | None) -> str:
     )
 
 
+def _metrics_cell(eval_metrics_raw: str, fallback_score: float | None) -> str:
+    if not eval_metrics_raw:
+        return _score_bar(fallback_score)
+    try:
+        m = json.loads(eval_metrics_raw)
+    except Exception:
+        return _score_bar(fallback_score)
+    abbr = {"faithfulness": "F", "relevance": "R", "context": "C", "attribution": "A"}
+    chips = []
+    for key, label in abbr.items():
+        if key not in m:
+            continue
+        s = m[key].get("score")
+        s = 0 if s is None else s
+        color = "green" if s >= 7 else ("yellow" if s >= 4 else "red")
+        chips.append(
+            f'<span title="{key}: {s}" class="px-1.5 py-0.5 rounded text-xs font-mono '
+            f'bg-{color}-100 text-{color}-800">{label}{int(s)}</span>'
+        )
+    return f'<div class="flex gap-1 flex-wrap">{"".join(chips)}</div>' if chips else _score_bar(fallback_score)
+
+
 def _truncate(text: str, n: int = 120) -> str:
     text = str(text or "")
     if len(text) <= n:
@@ -295,7 +317,7 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
         '<thead><tr class="text-left text-xs text-gray-500 uppercase tracking-wide border-b border-gray-200">'
         + "".join(
             f'<th class="px-4 py-3 font-semibold">{h}</th>'
-            for h in ["Query", "Answer", "Score", "Verdict", "Issues", "Run ID", "Queried", "Evaluated"]
+            for h in ["Query", "Answer", "Metrics", "Verdict", "Issues", "Run ID", "Queried", "Evaluated"]
         )
         + "</tr></thead>"
     )
@@ -315,7 +337,7 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
             f'<tr class="{row_bg} border-b border-gray-100 text-sm">'
             f'<td class="px-4 py-3 max-w-xs">{_truncate(r.get("query",""), 100)}</td>'
             f'<td class="px-4 py-3 max-w-xs text-gray-600">{_truncate(r.get("answer",""), 120)}</td>'
-            f'<td class="px-4 py-3 whitespace-nowrap">{_score_bar(r.get("eval_score"))}</td>'
+            f'<td class="px-4 py-3 whitespace-nowrap">{_metrics_cell(r.get("eval_metrics",""), r.get("eval_score"))}</td>'
             f'<td class="px-4 py-3 whitespace-nowrap">{_verdict_badge(v)}</td>'
             f'<td class="px-4 py-3 max-w-xs">{_issues_cell(r.get("eval_issues",""))}</td>'
             f'<td class="px-4 py-3 whitespace-nowrap">{_run_id_cell(r.get("run_id",""))}</td>'
@@ -332,7 +354,14 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
         '</div>'
     )
 
-    row_count_note = f'<p class="text-xs text-gray-400 mt-2">Showing {len(display_rows)} of {total} rows · auto-refreshes every 60 s while the console is idle</p>'
+    row_count_note = (
+        f'<p class="text-xs text-gray-400 mt-2">Showing {len(display_rows)} of {total} rows · '
+        'metrics: <span class="font-mono">F</span> faithfulness · '
+        '<span class="font-mono">R</span> relevance · '
+        '<span class="font-mono">C</span> context · '
+        '<span class="font-mono">A</span> attribution · '
+        'auto-refreshes every 60 s while the console is idle</p>'
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="en">

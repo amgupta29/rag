@@ -41,6 +41,10 @@ def init_db() -> None:
                 eval_at       TEXT DEFAULT ''
             )
         """)
+        # Migration: per-metric eval scores (faithfulness/relevance/context/attribution) as JSON.
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(query_log)").fetchall()}
+        if "eval_metrics" not in cols:
+            conn.execute("ALTER TABLE query_log ADD COLUMN eval_metrics TEXT DEFAULT ''")
         conn.commit()
 
 
@@ -88,15 +92,16 @@ def write_eval_result(
     eval_verdict: str,
     eval_issues: str,
     eval_at: str,
+    eval_metrics: str = "",
 ) -> bool:
     with _connect() as conn:
         cur = conn.execute(
             """
             UPDATE query_log
-            SET eval_score = ?, eval_verdict = ?, eval_issues = ?, eval_at = ?
+            SET eval_score = ?, eval_verdict = ?, eval_issues = ?, eval_at = ?, eval_metrics = ?
             WHERE id = ?
             """,
-            (eval_score, eval_verdict, eval_issues, eval_at, row_id),
+            (eval_score, eval_verdict, eval_issues, eval_at, eval_metrics, row_id),
         )
         conn.commit()
     return cur.rowcount > 0

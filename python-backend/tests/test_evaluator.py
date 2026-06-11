@@ -31,10 +31,10 @@ async def test_evaluate_pending_skips_rows_without_context():
 
 
 @pytest.mark.asyncio
-async def test_evaluate_pending_scores_grounded_row():
+async def test_evaluate_pending_runs_all_metrics_and_writes_them():
     rows = [{
         "id": "c", "query": "what color?", "answer": "blue",
-        "documents_json": json.dumps([{"chunk_text": "the sky is blue"}]),
+        "documents_json": json.dumps([{"chunk_text": "the sky is blue", "source_name": "sky.txt"}]),
     }]
     verdict = {"score": 9.0, "verdict": "PASS", "issues": []}
     with patch.object(evaluator, "fetch_eval_queue", return_value=rows), \
@@ -43,9 +43,30 @@ async def test_evaluate_pending_scores_grounded_row():
         result = await evaluator.evaluate_pending()
 
     assert result == {"evaluated": 1, "skipped": 0, "total": 1}
-    mock_judge.assert_awaited_once()
-    args = mock_write.call_args.args
+    # one judge call per metric
+    assert mock_judge.await_count == len(evaluator._METRICS)
+    args, kwargs = mock_write.call_args.args, mock_write.call_args.kwargs
     assert args[0] == "c" and args[1] == 9.0 and args[2] == "PASS"
+    stored = json.loads(kwargs["eval_metrics"])
+    assert set(stored) == set(evaluator._METRICS)
+
+
+@pytest.mark.asyncio
+async def test_evaluate_row_overall_fails_if_any_metric_fails():
+    async def fake_judge(prompt):
+        # attribution fails, the rest pass
+        if "ATTRIBUTION" in prompt:
+            return {"score": 2.0, "verdict": "FAIL", "issues": ["wrong product"]}
+        return {"score": 9.0, "verdict": "PASS", "issues": []}
+
+    with patch.object(evaluator, "judge", new=fake_judge):
+        out = await evaluator.evaluate_row(
+            "max temp of TS-200?", "The TS-200 max temp is 400C",
+            [{"chunk_text": "...", "product_name": "TS-400"}],
+        )
+    assert out["overall"] == "FAIL"
+    assert out["metrics"]["attribution"]["verdict"] == "FAIL"
+    assert "attribution: wrong product" in out["issues"]
 
 
 @pytest.mark.asyncio

@@ -5,6 +5,7 @@ retrieved chunks. All the pieces (queue, judge, write-back) already existed as
 backend functions; this adds the prompt, the skip logic, and the schedule.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -23,8 +24,26 @@ _EVAL_INTERVAL_MIN = int(os.getenv("EVAL_INTERVAL_MINUTES", "60"))
 _EVAL_DAILY_HOUR   = os.getenv("EVAL_DAILY_HOUR", "")  # e.g. "3" → daily at 03:00 UTC; overrides the interval
 _EVAL_ENABLED      = os.getenv("EVAL_ENABLED", "true").lower() in ("1", "true", "yes")
 _EVAL_BATCH        = int(os.getenv("EVAL_BATCH", "50"))
+_EVAL_PASS         = float(os.getenv("EVAL_PASS_THRESHOLD", "7"))
+
+# Metrics scored per query, beyond faithfulness. "attribution" is the
+# product-spec-critical one: is each spec tied to the correct product?
+_METRICS = ("faithfulness", "relevance", "context", "attribution")
 
 _scheduler: AsyncIOScheduler | None = None
+
+
+def _ctx(documents: list[dict], with_product: bool = False) -> str:
+    lines = []
+    for i, d in enumerate(documents):
+        prod = d.get("product_name") or d.get("source_name") or ""
+        tag = f" (product: {prod})" if with_product and prod else ""
+        lines.append(f"[{i + 1}]{tag} {d.get('chunk_text', '')}")
+    return "\n\n".join(lines)
+
+
+_JSON_TAIL = ('Respond with ONLY a JSON object, no prose:\n'
+              '{"score": <0-10 integer>, "verdict": "PASS" or "FAIL", "issues": [<short strings>]}')
 
 
 def schedule_desc() -> str:
@@ -34,22 +53,81 @@ def schedule_desc() -> str:
 
 
 def build_faithfulness_prompt(query: str, answer: str, documents: list[dict]) -> str:
-    context = "\n\n".join(
-        f"[{i + 1}] {d.get('chunk_text', '')}" for i, d in enumerate(documents)
-    )
-    return f"""You are a strict faithfulness judge for a RAG system. Decide whether the ANSWER is fully supported by the retrieved CONTEXT. Penalise any claim not grounded in the context, even if it is true in general.
+    return f"""You are a strict FAITHFULNESS judge for a RAG system. Decide whether the ANSWER is fully supported by the retrieved CONTEXT. Penalise any claim not grounded in the context, even if it is true in general.
 
 QUESTION:
 {query}
 
 CONTEXT:
-{context}
+{_ctx(documents)}
 
 ANSWER:
 {answer}
 
-Respond with ONLY a JSON object, no prose:
-{{"score": <0-10 integer, 10 = fully grounded>, "verdict": "PASS" or "FAIL", "issues": [<short strings naming any ungrounded or contradicted claims>]}}"""
+{_JSON_TAIL.replace('<0-10 integer>', '<0-10, 10 = fully grounded>')}"""
+
+
+def build_relevance_prompt(query: str, answer: str, documents: list[dict]) -> str:
+    return f"""You judge ANSWER RELEVANCE only — does the ANSWER directly and completely address the QUESTION? Ignore factual correctness and grounding here; penalise evasive, partial, or off-topic answers.
+
+QUESTION:
+{query}
+
+ANSWER:
+{answer}
+
+{_JSON_TAIL.replace('<0-10 integer>', '<0-10, 10 = fully answers the question>')}"""
+
+
+def build_context_prompt(query: str, answer: str, documents: list[dict]) -> str:
+    return f"""You judge CONTEXT RELEVANCE (retrieval quality). Of the retrieved CONTEXT chunks, how many are actually useful for answering the QUESTION? Penalise noise and unrelated chunks.
+
+QUESTION:
+{query}
+
+CONTEXT:
+{_ctx(documents)}
+
+{_JSON_TAIL.replace('<0-10 integer>', '<0-10, 10 = every chunk is relevant>')}"""
+
+
+def build_attribution_prompt(query: str, answer: str, documents: list[dict]) -> str:
+    return f"""You judge ATTRIBUTION CORRECTNESS for a product-specification assistant. Each CONTEXT chunk is labelled with the product it describes. Check that every product or specification claim in the ANSWER is attributed to the CORRECT product per the context. Penalise heavily any spec assigned to the wrong product, or an answer that blends specs from different products.
+
+QUESTION:
+{query}
+
+CONTEXT (each chunk labelled with its product):
+{_ctx(documents, with_product=True)}
+
+ANSWER:
+{answer}
+
+{_JSON_TAIL.replace('<0-10 integer>', '<0-10, 10 = every claim correctly attributed>')}"""
+
+
+_PROMPT_BUILDERS = {
+    "faithfulness": build_faithfulness_prompt,
+    "relevance":    build_relevance_prompt,
+    "context":      build_context_prompt,
+    "attribution":  build_attribution_prompt,
+}
+
+
+async def evaluate_row(query: str, answer: str, documents: list[dict]) -> dict:
+    """Run every metric judge over one answer and combine into an overall verdict."""
+    results = await asyncio.gather(
+        *(judge(_PROMPT_BUILDERS[m](query, answer, documents)) for m in _METRICS)
+    )
+    metrics = dict(zip(_METRICS, results))
+    overall_pass = all(r["verdict"] == "PASS" for r in metrics.values())
+    issues = [f"{m}: {i}" for m, r in metrics.items() for i in r["issues"]]
+    return {
+        "metrics": metrics,
+        "overall": "PASS" if overall_pass else "FAIL",
+        "faithfulness_score": metrics["faithfulness"]["score"],
+        "issues": "; ".join(issues),
+    }
 
 
 async def judge(prompt: str) -> dict:
@@ -85,15 +163,20 @@ async def evaluate_pending(limit: int = _EVAL_BATCH) -> dict:
             skipped += 1
             continue
 
-        verdict = await judge(build_faithfulness_prompt(row.get("query", ""), answer, documents))
+        result = await evaluate_row(row.get("query", ""), answer, documents)
         write_eval_result(
-            row["id"], verdict["score"], verdict["verdict"], "; ".join(verdict["issues"]), now
+            row["id"],
+            result["faithfulness_score"],
+            result["overall"],
+            result["issues"],
+            now,
+            eval_metrics=json.dumps(result["metrics"]),
         )
         scored += 1
 
     summary = {"evaluated": scored, "skipped": skipped, "total": len(rows)}
     if rows:
-        _log.info("faithfulness eval pass: %s", summary)
+        _log.info("eval pass (%s): %s", "+".join(_METRICS), summary)
     return summary
 
 
