@@ -1,0 +1,64 @@
+"""Data lifecycle endpoints — capture a checkpoint, roll back to it.
+
+Workflow: ingest a baseline, GET /data/checkpoint to record the moment,
+experiment, then POST /data/purge-after to strip everything ingested/queried
+after that moment back to the baseline. Reusable foundation you can build on.
+"""
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import APIKeyHeader
+from pydantic import BaseModel
+import os
+
+from app.core.tools import purge_points_after, list_documents
+from app.observability.log_store import (
+    count_queries_after, delete_queries_after, fetch_all_results,
+)
+
+router = APIRouter()
+
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+def _verify_key(key: str = Depends(_api_key_header)) -> None:
+    expected = os.getenv("LANGGRAPH_API_KEY", "")
+    if expected and key != expected:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+
+
+class PurgeRequest(BaseModel):
+    after: str          # ISO-8601 timestamp; delete records created strictly after this
+    dry_run: bool = True  # default safe: report counts without deleting
+
+
+@router.get("/data/checkpoint", dependencies=[Depends(_verify_key)])
+async def checkpoint() -> dict:
+    """Current server time + how much data exists now — your restore point."""
+    return {
+        "now": datetime.now(timezone.utc).isoformat(),
+        "documents": len(await list_documents()),
+        "queries": len(fetch_all_results(limit=100000)),
+    }
+
+
+@router.post("/data/purge-after", dependencies=[Depends(_verify_key)])
+async def purge_after(req: PurgeRequest) -> dict:
+    try:
+        datetime.fromisoformat(req.after)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="`after` must be an ISO-8601 timestamp")
+
+    vectors = await purge_points_after(req.after, dry_run=req.dry_run)
+    queries = (
+        count_queries_after(req.after) if req.dry_run else delete_queries_after(req.after)
+    )
+    return {
+        "after": req.after,
+        "dry_run": req.dry_run,
+        "vectors": vectors,
+        "queries": queries,
+        "note": "dry run — nothing deleted; resend with dry_run=false to apply" if req.dry_run
+                else "deleted",
+    }

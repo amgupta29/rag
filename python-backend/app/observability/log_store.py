@@ -113,3 +113,18 @@ def fetch_all_results(limit: int = 200) -> list[dict]:
             "SELECT * FROM query_log ORDER BY queried_at DESC LIMIT ?", (limit,)
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def count_queries_after(ts: str) -> int:
+    with _connect() as conn:
+        (n,) = conn.execute(
+            "SELECT COUNT(*) FROM query_log WHERE queried_at > ?", (ts,)
+        ).fetchone()
+    return n
+
+
+def delete_queries_after(ts: str) -> int:
+    with _connect() as conn:
+        cur = conn.execute("DELETE FROM query_log WHERE queried_at > ?", (ts,))
+        conn.commit()
+    return cur.rowcount

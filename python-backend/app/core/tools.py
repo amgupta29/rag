@@ -90,6 +90,35 @@ async def list_documents() -> list[dict]:
     return list(seen.values())
 
 
+async def purge_points_after(ts: str, dry_run: bool = True) -> int:
+    """Count (and unless dry_run, delete) Qdrant points ingested after `ts` (ISO-8601)."""
+    from datetime import datetime
+
+    def _after(value: str) -> bool:
+        try:
+            return datetime.fromisoformat(value) > datetime.fromisoformat(ts)
+        except (ValueError, TypeError):
+            return False
+
+    ids: list = []
+    offset = None
+    while True:
+        results, offset = await _qdrant.scroll(
+            collection_name=_collection,
+            limit=256,
+            offset=offset,
+            with_payload=["ingested_at"],
+            with_vectors=False,
+        )
+        ids.extend(p.id for p in results if _after(p.payload.get("ingested_at", "")))
+        if offset is None:
+            break
+
+    if ids and not dry_run:
+        await _qdrant.delete(collection_name=_collection, points_selector=ids)
+    return len(ids)
+
+
 async def web_search(query: str) -> list[dict]:
     # Placeholder — swap in tavily-python when TAVILY_API_KEY is available
     return [

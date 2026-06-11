@@ -9,6 +9,7 @@ from app.core.evaluator import start_scheduler, stop_scheduler
 from app.api.query import router as query_router
 from app.api.eval import router as eval_router
 from app.api.ingest import router as ingest_router
+from app.api.admin import router as admin_router
 
 
 @asynccontextmanager
@@ -23,3 +24,4 @@ app = FastAPI(title="LangGraph RAG Agent", version="0.2.0", lifespan=lifespan)
 app.include_router(query_router)
 app.include_router(eval_router)
 app.include_router(ingest_router)
+app.include_router(admin_router)

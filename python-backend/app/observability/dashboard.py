@@ -192,6 +192,13 @@ def _console_section() -> str:
         <button onclick="runGet('/eval-results?limit=5')" class="{btn2}">Recent results</button>
         <button onclick="runPost('/eval-run')" class="{btn2}">Run eval pass</button>
         <button onclick="runPost('/eval-run?force=true')" class="{btn2}">Re-score all</button>
+        <button onclick="runGet('/data/checkpoint')" class="{btn2}">Checkpoint</button>
+      </div>
+      <div class="flex gap-2 mt-2 flex-wrap items-center">
+        <span class="text-xs text-gray-500">Roll back — delete data after:</span>
+        <input id="purge-after" class="{inp} w-64" placeholder="ISO timestamp (from Checkpoint)"/>
+        <button onclick="previewPurge()" class="{btn2}">Preview</button>
+        <button onclick="doPurge()" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-red-50 text-red-700 border border-red-200 hover:bg-red-100">Purge</button>
       </div>
       <pre id="console-out" class="mt-3 bg-gray-900 text-gray-100 text-xs rounded-lg p-3 overflow-auto max-h-72 whitespace-pre-wrap" style="font-family:var(--font-mono,monospace)">ready — pick an action above</pre>
     </div>
@@ -236,6 +243,17 @@ def _console_section() -> str:
         _go(fetch('/ingest/file', {{ method: 'POST', headers: _auth(), body: fd }})); return false; }}
       function runGet(path) {{ _go(fetch(path, {{ headers: _auth() }})); }}
       function runPost(path) {{ _go(fetch(path, {{ method: 'POST', headers: _auth() }})); }}
+      function previewPurge() {{
+        var t = _v('purge-after');
+        if (!t) {{ _show('enter a timestamp (click Checkpoint to get one)'); return; }}
+        _go(_json('/data/purge-after', {{ after: t, dry_run: true }}));
+      }}
+      function doPurge() {{
+        var t = _v('purge-after');
+        if (!t) {{ _show('enter a timestamp (click Checkpoint to get one)'); return; }}
+        if (!confirm('Permanently delete ALL data created after ' + t + '?\\nThis cannot be undone.')) return;
+        _go(_json('/data/purge-after', {{ after: t, dry_run: false }}));
+      }}
     </script>"""
 
 
