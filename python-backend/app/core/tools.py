@@ -1,5 +1,7 @@
+import asyncio
 import math
 import os
+import random
 import re
 import httpx
 from qdrant_client import AsyncQdrantClient
@@ -32,9 +34,13 @@ _qdrant = AsyncQdrantClient(
 
 _collection = os.getenv("QDRANT_COLLECTION_NAME", "rag_documents")
 
+_EMBED_RETRIES = int(os.getenv("EMBED_MAX_RETRIES", "4"))
+_RETRY_STATUS = {429, 500, 502, 503, 504}  # transient — Gemini overload/rate-limit
+
 
 async def _embed(text: str) -> list[float]:
-    """Call Gemini REST API directly with outputDimensionality to match ingestion (768 dims)."""
+    """Embed via Gemini REST, retrying transient errors (503/429/timeouts) with backoff
+    so a momentary API hiccup doesn't abort a whole ingestion."""
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/"
         f"{_EMBEDDING_MODEL}:embedContent?key={_GEMINI_API_KEY}"
@@ -44,9 +50,18 @@ async def _embed(text: str) -> list[float]:
         "content": {"parts": [{"text": text}]},
         "outputDimensionality": _EMBEDDING_DIMS,
     }
-    resp = await _http_client.post(url, json=payload)
-    resp.raise_for_status()
-    return resp.json()["embedding"]["values"]
+    for attempt in range(_EMBED_RETRIES + 1):
+        try:
+            resp = await _http_client.post(url, json=payload)
+            resp.raise_for_status()
+            return resp.json()["embedding"]["values"]
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code not in _RETRY_STATUS or attempt == _EMBED_RETRIES:
+                raise
+        except httpx.TransportError:  # timeouts, connection resets
+            if attempt == _EMBED_RETRIES:
+                raise
+        await asyncio.sleep(min(8.0, 2 ** attempt) + random.uniform(0, 0.5))
 
 
 def _source_filter(source_id: str | None) -> Filter | None:

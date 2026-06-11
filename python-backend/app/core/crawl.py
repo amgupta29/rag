@@ -73,7 +73,7 @@ async def crawl_and_ingest(
     visited: set[str] = set()
     queue: deque[tuple[str, int]] = deque([(seed, 0)])
     pages = chunks = 0
-    skipped = {"http_error": 0, "bad_status": 0, "not_html": 0, "no_text": 0}
+    skipped = {"http_error": 0, "bad_status": 0, "not_html": 0, "no_text": 0, "ingest_error": 0}
 
     async with httpx.AsyncClient(
         follow_redirects=True, timeout=30, headers={"User-Agent": _UA}
@@ -101,13 +101,17 @@ async def crawl_and_ingest(
             html = resp.text
             text = trafilatura.extract(html, include_comments=False, include_tables=True)
             if text and text.strip():
-                result = await ingest_text(
-                    text, source_name=url, source_id=crawl_id, mime_type="text/html"
-                )
-                pages += 1
-                chunks += result.get("chunks", 0)
-                _log.info("crawl %s: %d/%d pages (%d queued) ← %s",
-                          root_domain, pages, max_pages, len(queue), url[-60:])
+                try:
+                    result = await ingest_text(
+                        text, source_name=url, source_id=crawl_id, mime_type="text/html"
+                    )
+                    pages += 1
+                    chunks += result.get("chunks", 0)
+                    _log.info("crawl %s: %d/%d pages (%d queued) ← %s",
+                              root_domain, pages, max_pages, len(queue), url[-60:])
+                except Exception as e:  # embedding/upsert failed even after retries — skip, don't abort
+                    _log.warning("crawl ingest failed %s: %s", url, e)
+                    skipped["ingest_error"] += 1
             else:
                 skipped["no_text"] += 1
 
