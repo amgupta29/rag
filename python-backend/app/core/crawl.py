@@ -60,6 +60,7 @@ async def crawl_and_ingest(
     visited: set[str] = set()
     queue: deque[tuple[str, int]] = deque([(seed, 0)])
     pages = chunks = 0
+    skipped = {"http_error": 0, "bad_status": 0, "not_html": 0, "no_text": 0}
 
     async with httpx.AsyncClient(
         follow_redirects=True, timeout=30, headers={"User-Agent": _UA}
@@ -74,8 +75,14 @@ async def crawl_and_ingest(
                 resp = await client.get(url)
             except httpx.HTTPError as e:
                 _log.warning("crawl fetch failed %s: %s", url, e)
+                skipped["http_error"] += 1
                 continue
-            if resp.status_code != 200 or "text/html" not in resp.headers.get("content-type", ""):
+            if resp.status_code != 200:
+                _log.warning("crawl skipped %s: HTTP %s", url, resp.status_code)
+                skipped["bad_status"] += 1
+                continue
+            if "text/html" not in resp.headers.get("content-type", ""):
+                skipped["not_html"] += 1
                 continue
 
             html = resp.text
@@ -86,6 +93,8 @@ async def crawl_and_ingest(
                 )
                 pages += 1
                 chunks += result.get("chunks", 0)
+            else:
+                skipped["no_text"] += 1
 
             if depth < max_depth:
                 for link in _links(html, url):
@@ -98,6 +107,10 @@ async def crawl_and_ingest(
         "domain": root_domain,
         "pages": pages,
         "chunks": chunks,
+        "skipped": {k: v for k, v in skipped.items() if v},  # only non-zero reasons
+        "fetched": len(visited),
     }
+    if not pages:
+        summary["note"] = "no pages ingested — check 'skipped' for why (e.g. site down, off-domain, or no extractable text)"
     _log.info("web crawl complete: %s", summary)
     return summary

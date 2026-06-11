@@ -67,6 +67,22 @@ async def test_crawl_follows_same_domain_respects_max_pages():
 
 
 @pytest.mark.asyncio
+async def test_crawl_reports_skip_reasons():
+    client = AsyncMock()
+    client.get = AsyncMock(return_value=_Resp("<p>x</p>", status=503))
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch.object(crawl.httpx, "AsyncClient", return_value=client), \
+         patch.object(crawl, "ingest_text", new=AsyncMock(return_value={"chunks": 1})):
+        result = await crawl.crawl_and_ingest("https://x.com", max_depth=0, max_pages=5)
+
+    assert result["pages"] == 0
+    assert result["skipped"]["bad_status"] == 1
+    assert "note" in result
+
+
+@pytest.mark.asyncio
 async def test_crawl_caps_at_max_pages():
     resp = _Resp('<a href="/a">a</a><a href="/b">b</a><a href="/c">c</a><p>body</p>')
     client = AsyncMock()
