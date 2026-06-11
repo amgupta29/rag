@@ -7,7 +7,7 @@ decoding, and the chunk→embed→upsert path is reused from app.core.ingest.
 import logging
 import os
 import uuid
-from collections import deque
+from collections import Counter, deque
 from urllib.parse import urldefrag, urljoin, urlparse
 
 import httpx
@@ -35,6 +35,12 @@ def _normalize(url: str) -> str:
     return urldefrag(url)[0].rstrip("/")
 
 
+def _section_of(url: str, depth: int = 3) -> str:
+    """Group a URL by its first few path segments, e.g. /final-control/catalog/solutions."""
+    parts = [p for p in urlparse(url).path.split("/") if p]
+    return "/" + "/".join(parts[:depth]) if parts else "/"
+
+
 def _links(html: str, base_url: str) -> list[str]:
     out = []
     for a in HTMLParser(html).css("a[href]"):
@@ -49,7 +55,11 @@ async def crawl_and_ingest(
     seed_url: str,
     max_depth: int | None = None,
     max_pages: int | None = None,
+    survey: bool = False,
 ) -> dict:
+    """Crawl within a domain. survey=True maps the link graph (counts, sections,
+    how many pages have extractable text) WITHOUT embedding or storing anything —
+    use it to size a section before committing to a real ingest."""
     req_depth = _MAX_DEPTH if max_depth is None else max_depth
     req_pages = _MAX_PAGES if max_pages is None else max_pages
     # Hard ceilings: a request can ask for less, never more — caps cost and
@@ -74,11 +84,12 @@ async def crawl_and_ingest(
     queue: deque[tuple[str, int]] = deque([(seed, 0)])
     pages = chunks = 0
     skipped = {"http_error": 0, "bad_status": 0, "not_html": 0, "no_text": 0, "ingest_error": 0}
+    surveyed: list[tuple[str, bool]] = []  # (url, has_extractable_text) — survey mode only
 
     async with httpx.AsyncClient(
         follow_redirects=True, timeout=30, headers={"User-Agent": _UA}
     ) as client:
-        while queue and pages < max_pages:
+        while queue and len(visited) < max_pages:
             url, depth = queue.popleft()
             if url in visited:
                 continue
@@ -100,7 +111,13 @@ async def crawl_and_ingest(
 
             html = resp.text
             text = trafilatura.extract(html, include_comments=False, include_tables=True)
-            if text and text.strip():
+            has_text = bool(text and text.strip())
+
+            if survey:
+                surveyed.append((url, has_text))
+                if len(surveyed) % 25 == 0:
+                    _log.info("survey %s: %d mapped (%d queued)", root_domain, len(surveyed), len(queue))
+            elif has_text:
                 try:
                     result = await ingest_text(
                         text, source_name=url, source_id=crawl_id, mime_type="text/html"
@@ -119,6 +136,27 @@ async def crawl_and_ingest(
                 for link in _links(html, url):
                     if link not in visited and _domain(link) == root_domain:
                         queue.append((link, depth + 1))
+
+    if survey:
+        with_text = sum(1 for _, t in surveyed if t)
+        sections = Counter(_section_of(u) for u, _ in surveyed)
+        report = {
+            "mode": "survey",
+            "seed_url": seed,
+            "domain": root_domain,
+            "depth": max_depth,
+            "mapped": len(surveyed),
+            "with_text": with_text,        # pages a real crawl would ingest
+            "no_text": len(surveyed) - with_text,  # JS-rendered / empty
+            "queued_remaining": len(queue),
+            "truncated": len(queue) > 0,   # hit the page budget — section is bigger than this
+            "sections": dict(sections.most_common(15)),
+        }
+        if clamped:
+            report["clamped"] = clamped
+        _log.info("survey complete: mapped=%d with_text=%d remaining=%d",
+                  len(surveyed), with_text, len(queue))
+        return report
 
     summary = {
         "crawl_id": crawl_id,

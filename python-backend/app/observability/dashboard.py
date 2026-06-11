@@ -215,10 +215,11 @@ def _console_section() -> str:
           <input id="t-name" class="{inp} w-28" placeholder="name"/>
           <button class="{btn}">Add</button>
         </form>
-        <form onsubmit="return runWeb(event)" class="flex gap-2">
+        <form onsubmit="return runWeb(event)" class="flex gap-2 items-center">
           <input id="w-url" class="{inp} flex-1" placeholder="https://site to crawl" required/>
           <input id="w-depth" type="number" min="0" class="{inp} w-16" placeholder="depth" title="crawl depth (blank → 2; clamped to ceiling)"/>
           <input id="w-pages" type="number" min="1" class="{inp} w-16" placeholder="pages" title="max pages (blank → 100; clamped to ceiling)"/>
+          <label class="flex items-center gap-1 text-xs text-gray-600 whitespace-nowrap" title="map the section without embedding or storing"><input id="w-survey" type="checkbox"/> survey</label>
           <button class="{btn}">Crawl</button>
         </form>
       </div>
@@ -272,7 +273,7 @@ def _console_section() -> str:
       function runQuery(e) {{ e.preventDefault();
         _go(_json('/invoke', {{ query: _v('q-query'), source_id: _v('q-source') }})); return false; }}
       function runWeb(e) {{ e.preventDefault();
-        var body = {{ url: _v('w-url') }};
+        var body = {{ url: _v('w-url'), survey: document.getElementById('w-survey').checked }};
         var d = _v('w-depth'), p = _v('w-pages');
         if (d !== '') body.max_depth = parseInt(d, 10);
         if (p !== '') body.max_pages = parseInt(p, 10);

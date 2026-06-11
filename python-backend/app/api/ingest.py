@@ -27,6 +27,7 @@ class IngestWebRequest(BaseModel):
     url: str
     max_depth: int | None = None
     max_pages: int | None = None
+    survey: bool = False  # map the section (counts/structure) without embedding or storing
 
 
 @router.post("/ingest/file", dependencies=[Depends(_verify_key)])
@@ -62,7 +63,9 @@ async def ingest_raw_text(req: IngestTextRequest) -> dict:
 async def ingest_web(req: IngestWebRequest) -> dict:
     if not req.url.lower().startswith(("http://", "https://")):
         raise HTTPException(status_code=422, detail="url must start with http:// or https://")
-    result = await crawl_and_ingest(req.url, max_depth=req.max_depth, max_pages=req.max_pages)
+    result = await crawl_and_ingest(
+        req.url, max_depth=req.max_depth, max_pages=req.max_pages, survey=req.survey
+    )
     if result.get("error"):
         raise HTTPException(status_code=422, detail=result["error"])
     return result
