@@ -16,7 +16,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from langchain_core.messages import HumanMessage
 
 from app.core.llm import llm as _llm
-from app.observability.log_store import fetch_eval_queue, write_eval_result
+from app.observability.log_store import fetch_eval_queue, fetch_all_results, write_eval_result
 
 _log = logging.getLogger("rag.evaluator")
 
@@ -146,9 +146,11 @@ async def judge(prompt: str) -> dict:
         return {"score": 5.0, "verdict": "FAIL", "issues": ["Judge response parse failed"]}
 
 
-async def evaluate_pending(limit: int = _EVAL_BATCH) -> dict:
-    """Score every unevaluated row. Rows with no answer or no retrieved docs are SKIPped."""
-    rows = fetch_eval_queue(limit)
+async def evaluate_pending(limit: int = _EVAL_BATCH, force: bool = False) -> dict:
+    """Score unevaluated rows on every metric. With force=True, re-score all rows
+    (e.g. to backfill metrics on rows scored before the multi-metric upgrade).
+    Rows with no answer or no retrieved docs are SKIPped."""
+    rows = fetch_all_results(limit) if force else fetch_eval_queue(limit)
     scored = skipped = 0
     for row in rows:
         now = datetime.now(timezone.utc).isoformat()

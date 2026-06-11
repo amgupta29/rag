@@ -170,6 +170,7 @@ def _console_section() -> str:
         <button onclick="runGet('/eval-queue')" class="{btn2}">Eval queue</button>
         <button onclick="runGet('/eval-results?limit=5')" class="{btn2}">Recent results</button>
         <button onclick="runPost('/eval-run')" class="{btn2}">Run eval pass</button>
+        <button onclick="runPost('/eval-run?force=true')" class="{btn2}">Re-score all</button>
       </div>
       <pre id="console-out" class="mt-3 bg-gray-900 text-gray-100 text-xs rounded-lg p-3 overflow-auto max-h-72 whitespace-pre-wrap" style="font-family:var(--font-mono,monospace)">ready — pick an action above</pre>
     </div>
@@ -261,6 +262,23 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
     avg_score = sum(scores) / len(scores) if scores else None
     pass_rate = (passed / len(scored) * 100) if scored else None
 
+    # ── per-metric averages (from the eval_metrics JSON column) ──────────────────
+    _metric_keys = ("faithfulness", "relevance", "context", "attribution")
+    _metric_vals: dict[str, list[float]] = {k: [] for k in _metric_keys}
+    for r in rows:
+        raw = r.get("eval_metrics")
+        if not raw:
+            continue
+        try:
+            md = json.loads(raw)
+        except Exception:
+            continue
+        for k in _metric_keys:
+            sc = md.get(k, {}).get("score")
+            if sc is not None:
+                _metric_vals[k].append(sc)
+    metric_avgs = {k: (sum(v) / len(v) if v else None) for k, v in _metric_vals.items()}
+
     if not verdict_filter:
         display_rows = rows
     elif verdict_filter == "PENDING":
@@ -281,6 +299,37 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
     avg_display = f"{avg_score:.1f}/10" if avg_score is not None else "—"
     rate_display = f"{pass_rate:.0f}%" if pass_rate is not None else "—"
     score_color = "green" if avg_score and avg_score >= 7 else ("yellow" if avg_score and avg_score >= 4 else "red")
+
+    # ── metric-average panel ─────────────────────────────────────────────────────
+    def metric_tile(label: str, key: str) -> str:
+        avg = metric_avgs[key]
+        n = len(_metric_vals[key])
+        if avg is None:
+            return (
+                '<div class="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3">'
+                f'<p class="text-xs text-gray-500 uppercase tracking-wide">{label}</p>'
+                '<p class="text-2xl font-bold text-gray-300 mt-1">—</p>'
+                '<p class="text-xs text-gray-400 mt-0.5">no scored rows</p></div>'
+            )
+        color = "green" if avg >= 7 else ("yellow" if avg >= 4 else "red")
+        pct = int(avg * 10)
+        return (
+            '<div class="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3">'
+            f'<p class="text-xs text-gray-500 uppercase tracking-wide">{label}</p>'
+            f'<p class="text-2xl font-bold text-{color}-600 mt-1">{avg:.1f}<span class="text-sm text-gray-400 font-normal">/10</span></p>'
+            f'<div class="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden mt-1.5">'
+            f'<div class="bg-{color}-500 h-full rounded-full" style="width:{pct}%"></div></div>'
+            f'<p class="text-xs text-gray-400 mt-1">avg over {n} scored</p></div>'
+        )
+
+    metric_panel = (
+        '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">'
+        + metric_tile("Faithfulness", "faithfulness")
+        + metric_tile("Relevance", "relevance")
+        + metric_tile("Context", "context")
+        + metric_tile("Attribution", "attribution")
+        + '</div>'
+    )
 
     doc_count = (system or {}).get("documents")
     docs_display = str(doc_count) if doc_count is not None else "—"
@@ -388,6 +437,10 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
 
     <!-- Stats -->
     {stats_html}
+
+    <!-- Metric averages -->
+    <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">Evaluation metrics (avg)</p>
+    {metric_panel}
 
     <!-- Console -->
     {_console_section()}

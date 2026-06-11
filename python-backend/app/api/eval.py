@@ -68,9 +68,9 @@ async def judge(req: JudgeRequest) -> JudgeResponse:
 
 
 @router.post("/eval-run")
-async def eval_run(limit: int = 50) -> dict:
-    """Manually trigger a faithfulness-evaluation pass over pending rows."""
-    return await evaluate_pending(limit)
+async def eval_run(limit: int = 200, force: bool = False) -> dict:
+    """Trigger an evaluation pass. force=true re-scores all rows (backfills metrics)."""
+    return await evaluate_pending(limit, force=force)
 
 
 def _collect_endpoints(request: Request) -> list[dict]:
