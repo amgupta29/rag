@@ -66,7 +66,8 @@
 | ~~**LangGraph Studio**~~ | ✅ Done in Phase 6 |
 | **Answer streaming** | Improve perceived latency on long responses |
 | **Multi-turn memory** | `session_id` is tracked but not used in retrieval yet |
-| **Faithfulness alerting** | Slack/email when avg score drops below threshold |
+| **Per-metric alerting** | Slack/email when any metric's pass-rate (or avg) drops below threshold after an eval pass — extends "handle the failures" beyond surfacing them |
+| **Inline eval gating** (legal-stakes) | For flagged high-stakes queries, run `evaluate_row` synchronously in `/invoke` and refuse/flag answers that fail attribution or faithfulness, instead of catching it next day. Costs 4 judge calls per gated query — only worth it once retrieval quality is good |
 | **Re-ingestion deduplication** | Re-uploading a PDF currently creates duplicate chunks |
 | ~~**Broader eval coverage**~~ | ✅ Evaluator now scores faithfulness + relevance + context + attribution per query, plus a golden regression suite (`tests/test_golden.py`). Next: completeness scoring + populate the golden set from the real catalog |
 | **Product-spec chunking** (next) | Per-product segmentation + `{product_id, product_name, section}` metadata + product-filtered retrieval, so specs are attributable. Eval framework is now in place to measure the before/after. Needs the target site to tune the segmenter |
