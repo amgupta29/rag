@@ -235,6 +235,8 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 | `EMBEDDING_MODEL` | `models/gemini-embedding-001` | Embedding model |
 | `EMBEDDING_DIMENSIONS` | `768` | Must match Qdrant collection |
 | `QDRANT_COLLECTION_NAME` | `rag_documents` | Qdrant collection |
+| `HYBRID_SEARCH` | `true` | Blend semantic + IDF keyword ranking (RRF); `false` → pure dense |
+| `HYBRID_CANDIDATES` | `20` | Candidate pool re-ranked by the keyword leg |
 | `CHUNK_SIZE` | `1024` | Words per chunk (ingestion) |
 | `CHUNK_OVERLAP` | `128` | Overlap between chunks |
 | `EMBED_CONCURRENCY` | `5` | Parallel Gemini embed calls during ingestion |
