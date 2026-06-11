@@ -29,8 +29,9 @@ def _verify_key(key: str = Depends(_api_key_header)) -> None:
 
 
 class PurgeRequest(BaseModel):
-    after: str          # ISO-8601 timestamp; delete records created strictly after this
+    after: str            # ISO-8601 timestamp; delete records created strictly after this
     dry_run: bool = True  # default safe: report counts without deleting
+    scope: str = "both"   # "both" | "vectors" | "queries" — guard against nuking vectors when you meant queries
 
 
 @router.get("/data/checkpoint", dependencies=[Depends(_verify_key)])
@@ -49,13 +50,20 @@ async def purge_after(req: PurgeRequest) -> dict:
         datetime.fromisoformat(req.after)
     except (ValueError, TypeError):
         raise HTTPException(status_code=422, detail="`after` must be an ISO-8601 timestamp")
+    if req.scope not in ("both", "vectors", "queries"):
+        raise HTTPException(status_code=422, detail="scope must be both|vectors|queries")
 
-    vectors = await purge_points_after(req.after, dry_run=req.dry_run)
-    queries = (
-        count_queries_after(req.after) if req.dry_run else delete_queries_after(req.after)
-    )
+    do_vectors = req.scope in ("both", "vectors")
+    do_queries = req.scope in ("both", "queries")
+
+    vectors = await purge_points_after(req.after, dry_run=req.dry_run) if do_vectors else None
+    queries = None
+    if do_queries:
+        queries = count_queries_after(req.after) if req.dry_run else delete_queries_after(req.after)
+
     return {
         "after": req.after,
+        "scope": req.scope,
         "dry_run": req.dry_run,
         "vectors": vectors,
         "queries": queries,
