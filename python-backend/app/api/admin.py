@@ -6,6 +6,7 @@ after that moment back to the baseline. Reusable foundation you can build on.
 """
 
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import APIKeyHeader
@@ -39,6 +40,22 @@ class PurgeRequest(BaseModel):
 async def logs(after: int = 0) -> dict:
     """Tail of the backend log buffer since sequence `after` (for the dashboard)."""
     return tail_logs(after)
+
+
+_DOCS = {"roadmap": "ROADMAP.md", "changelog": "CHANGELOG.md", "architecture": "architecture.md"}
+_DOCS_DIR = Path(os.getenv("DOCS_DIR", "/app/docs"))
+
+
+@router.get("/doc/{name}")
+async def doc(name: str) -> dict:
+    """Serve a whitelisted repo doc as markdown for the dashboard to render."""
+    filename = _DOCS.get(name)
+    if not filename:
+        raise HTTPException(status_code=404, detail=f"unknown doc: {name}")
+    path = _DOCS_DIR / filename
+    if not path.exists():
+        return {"name": name, "markdown": f"_{filename} not found — is `docs/` mounted into the container?_"}
+    return {"name": name, "markdown": path.read_text(encoding="utf-8")}
 
 
 @router.get("/data/checkpoint", dependencies=[Depends(_verify_key)])

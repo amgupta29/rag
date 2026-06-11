@@ -54,6 +54,7 @@ services:
       - QDRANT_COLLECTION_NAME=${QDRANT_COLLECTION_NAME:-rag_documents}
     volumes:
       - backend_data:/app/data
+      - ../docs:/app/docs:ro        # repo docs (roadmap/changelog/architecture), read-only, for the dashboard
     networks: [rag-net]
     depends_on:
       qdrant:

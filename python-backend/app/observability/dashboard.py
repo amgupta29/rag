@@ -7,9 +7,47 @@ from __future__ import annotations
 import html
 import json
 
+# Plain string (not in the f-string template) so CSS braces don't need escaping.
+_DOC_STYLE = """<style>
+#doc-content { color:#374151; font-size:14px; line-height:1.6; }
+#doc-content h1 { font-size:20px; font-weight:600; margin:.6rem 0 .5rem; color:#111827; }
+#doc-content h2 { font-size:16px; font-weight:600; margin:1.1rem 0 .4rem; color:#1f2937; border-top:1px solid #f1f1f1; padding-top:.6rem; }
+#doc-content h3 { font-size:14px; font-weight:600; margin:.8rem 0 .3rem; }
+#doc-content p { margin:.5rem 0; }
+#doc-content ul, #doc-content ol { margin:.4rem 0 .4rem 1.2rem; list-style:disc; }
+#doc-content li { margin:.2rem 0; }
+#doc-content code { background:#f3f4f6; padding:.1rem .3rem; border-radius:4px; font-size:12px; font-family:ui-monospace,monospace; }
+#doc-content pre { background:#111827; color:#e5e7eb; padding:.8rem; border-radius:8px; overflow:auto; font-size:12px; }
+#doc-content pre code { background:none; padding:0; color:inherit; }
+#doc-content table { border-collapse:collapse; width:100%; margin:.6rem 0; font-size:13px; display:block; overflow-x:auto; }
+#doc-content th, #doc-content td { border:1px solid #e5e7eb; padding:.35rem .6rem; text-align:left; vertical-align:top; }
+#doc-content th { background:#f9fafb; font-weight:600; }
+#doc-content a { color:#4f46e5; text-decoration:underline; }
+#doc-content del { color:#9ca3af; }
+#doc-content hr { border:0; border-top:1px solid #e5e7eb; margin:1rem 0; }
+#doc-content blockquote { border-left:3px solid #e5e7eb; padding-left:.8rem; color:#6b7280; margin:.5rem 0; }
+</style>"""
+
 
 def _esc(v: object) -> str:
     return html.escape(str(v or ""))
+
+
+def _docs_panel() -> str:
+    btn = "px-3 py-1.5 rounded-lg text-sm font-medium bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 transition"
+    return (
+        '<details class="mt-8">'
+        '<summary class="cursor-pointer text-sm font-semibold text-gray-700 uppercase tracking-wide select-none">'
+        'Docs — roadmap, changelog &amp; architecture</summary>'
+        '<div class="mt-3">'
+        '<div class="flex gap-2 mb-3 flex-wrap">'
+        f'<button onclick="loadDoc(\'roadmap\')" class="{btn}">Roadmap</button>'
+        f'<button onclick="loadDoc(\'changelog\')" class="{btn}">Changelog</button>'
+        f'<button onclick="loadDoc(\'architecture\')" class="{btn}">Architecture</button>'
+        '</div>'
+        '<div id="doc-content" class="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 text-sm text-gray-400">Pick a doc above.</div>'
+        '</div></details>'
+    )
 
 
 def _verdict_badge(verdict: str) -> str:
@@ -483,6 +521,8 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>RAG Backend · Status</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.0/marked.min.js"></script>
+  {_DOC_STYLE}
 </head>
 <body class="bg-gray-50 min-h-screen">
   <div class="max-w-screen-2xl mx-auto px-6 py-8">
@@ -514,6 +554,9 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
     {table_html}
     {row_count_note}
 
+    <!-- Docs (collapsible) -->
+    {_docs_panel()}
+
     <!-- Reference (collapsible) -->
     <details class="mt-10">
       <summary class="cursor-pointer text-sm font-semibold text-gray-700 uppercase tracking-wide select-none">Reference — pipeline, services &amp; endpoints</summary>
@@ -542,6 +585,18 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
         setTimeout(function () {{ el.textContent = prev; }}, 1600);
       }});
     }}
+    // Render a repo doc (markdown) into the Docs panel.
+    async function loadDoc(name) {{
+      var el = document.getElementById('doc-content');
+      el.classList.remove('text-gray-400');
+      el.textContent = 'loading…';
+      try {{
+        var r = await fetch('/doc/' + name);
+        var d = await r.json();
+        el.innerHTML = (window.marked ? marked.parse(d.markdown) : d.markdown);
+      }} catch (e) {{ el.textContent = 'error: ' + e.message; }}
+    }}
+
     // Live log tail — poll /logs only while the panel is open.
     var _logSeq = 0, _logTimer = null;
     async function _pollLogs() {{
