@@ -65,17 +65,36 @@ def _truncate(text: str, n: int = 120) -> str:
     return _esc(text[:n]) + '<span class="text-gray-400">…</span>'
 
 
-def _issues_cell(issues_raw: str) -> str:
-    if not issues_raw:
+def _issues_cell(eval_metrics_raw: str, fallback_issues: str) -> str:
+    """Per-metric failure reasons. Surfaces which metric failed and the judge's why."""
+    if eval_metrics_raw:
+        try:
+            m = json.loads(eval_metrics_raw)
+            abbr = {"faithfulness": "F", "relevance": "R", "context": "C", "attribution": "A"}
+            lines = []
+            for key, label in abbr.items():
+                md = m.get(key)
+                if not md:
+                    continue
+                issues = md.get("issues", [])
+                failed = md.get("verdict") == "FAIL"
+                if not (failed or issues):
+                    continue
+                why = "; ".join(_esc(i) for i in issues) or "failed (no detail)"
+                tone = "red" if failed else "gray"
+                lines.append(
+                    f'<div class="text-xs leading-snug mb-0.5">'
+                    f'<span class="font-mono px-1 rounded bg-{tone}-100 text-{tone}-700">{label}</span> '
+                    f'<span class="text-gray-600">{why}</span></div>'
+                )
+            if lines:
+                return "".join(lines)
+            return '<span class="text-gray-300">—</span>'
+        except Exception:
+            pass
+    if not fallback_issues:
         return '<span class="text-gray-300">—</span>'
-    try:
-        issues = json.loads(issues_raw)
-        if isinstance(issues, list):
-            items = "".join(f"<li>{_esc(i)}</li>" for i in issues)
-            return f'<ul class="list-disc list-inside text-xs text-gray-600 space-y-0.5">{items}</ul>'
-    except Exception:
-        pass
-    return f'<span class="text-xs text-gray-600">{_esc(issues_raw)}</span>'
+    return f'<span class="text-xs text-gray-600">{_esc(fallback_issues)}</span>'
 
 
 def _run_id_cell(run_id: str) -> str:
@@ -382,13 +401,17 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
         queried_at = (r.get("queried_at") or "")[:19].replace("T", " ")
         eval_at = (r.get("eval_at") or "")[:19].replace("T", " ")
 
+        golden_btn = (
+            f'<button data-q="{_esc(r.get("query",""))}" data-sid="{_esc(r.get("source_id",""))}" '
+            f'onclick="toGolden(this)" class="block text-xs text-indigo-600 hover:underline mt-1">→ golden</button>'
+        )
         body_rows.append(
             f'<tr class="{row_bg} border-b border-gray-100 text-sm">'
             f'<td class="px-4 py-3 max-w-xs">{_truncate(r.get("query",""), 100)}</td>'
             f'<td class="px-4 py-3 max-w-xs text-gray-600">{_truncate(r.get("answer",""), 120)}</td>'
             f'<td class="px-4 py-3 whitespace-nowrap">{_metrics_cell(r.get("eval_metrics",""), r.get("eval_score"))}</td>'
-            f'<td class="px-4 py-3 whitespace-nowrap">{_verdict_badge(v)}</td>'
-            f'<td class="px-4 py-3 max-w-xs">{_issues_cell(r.get("eval_issues",""))}</td>'
+            f'<td class="px-4 py-3 whitespace-nowrap">{_verdict_badge(v)}{golden_btn}</td>'
+            f'<td class="px-4 py-3 max-w-xs">{_issues_cell(r.get("eval_metrics",""), r.get("eval_issues",""))}</td>'
             f'<td class="px-4 py-3 whitespace-nowrap">{_run_id_cell(r.get("run_id",""))}</td>'
             f'<td class="px-4 py-3 whitespace-nowrap text-xs text-gray-500">{_esc(queried_at)}</td>'
             f'<td class="px-4 py-3 whitespace-nowrap text-xs text-gray-500">{_esc(eval_at) or "<span class=text-gray-300>—</span>"}</td>'
@@ -457,6 +480,22 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
 
   </div>
   <script>
+    // Copy a golden-fixture stub for this row to the clipboard. The golden file
+    // lives in the repo (tests/golden/product_specs.jsonl) — paste, fill in
+    // expect_contains / expect_not_contains with the CORRECT answer, and commit.
+    function toGolden(el) {{
+      var line = JSON.stringify({{
+        question: el.dataset.q,
+        source_id: el.dataset.sid,
+        expect_contains: [],
+        expect_not_contains: []
+      }});
+      navigator.clipboard.writeText(line).then(function () {{
+        var prev = el.textContent;
+        el.textContent = 'copied — paste into product_specs.jsonl';
+        setTimeout(function () {{ el.textContent = prev; }}, 1600);
+      }});
+    }}
     // Soft auto-refresh: only reload while the console output is untouched,
     // so an in-progress query/result is never wiped out.
     setInterval(function () {{
