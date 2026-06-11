@@ -19,8 +19,10 @@ from app.core.ingest import ingest_text
 
 _log = logging.getLogger("rag.crawl")
 
-_MAX_DEPTH = int(os.getenv("WEB_CRAWL_MAX_DEPTH", "2"))
+_MAX_DEPTH = int(os.getenv("WEB_CRAWL_MAX_DEPTH", "2"))        # default when caller omits it
 _MAX_PAGES = int(os.getenv("WEB_CRAWL_MAX_PAGES", "100"))
+_DEPTH_CEILING = int(os.getenv("WEB_CRAWL_DEPTH_CEILING", "5"))    # hard cap; requests are clamped to this
+_PAGES_CEILING = int(os.getenv("WEB_CRAWL_PAGES_CEILING", "500"))
 _UA = "rag_v0.2-crawler/1.0"
 
 
@@ -48,8 +50,19 @@ async def crawl_and_ingest(
     max_depth: int | None = None,
     max_pages: int | None = None,
 ) -> dict:
-    max_depth = _MAX_DEPTH if max_depth is None else max_depth
-    max_pages = _MAX_PAGES if max_pages is None else max_pages
+    req_depth = _MAX_DEPTH if max_depth is None else max_depth
+    req_pages = _MAX_PAGES if max_pages is None else max_pages
+    # Hard ceilings: a request can ask for less, never more — caps cost and
+    # stops a runaway crawl regardless of what the UI or a direct call sends.
+    max_depth = max(0, min(req_depth, _DEPTH_CEILING))
+    max_pages = max(1, min(req_pages, _PAGES_CEILING))
+    clamped = {}
+    if max_depth != req_depth:
+        clamped["max_depth"] = f"{req_depth} → {max_depth} (ceiling {_DEPTH_CEILING})"
+    if max_pages != req_pages:
+        clamped["max_pages"] = f"{req_pages} → {max_pages} (ceiling {_PAGES_CEILING})"
+    if clamped:
+        _log.warning("crawl request clamped to ceilings: %s", clamped)
 
     seed = _normalize(seed_url)
     root_domain = _domain(seed)
@@ -105,11 +118,15 @@ async def crawl_and_ingest(
         "crawl_id": crawl_id,
         "seed_url": seed,
         "domain": root_domain,
+        "depth": max_depth,
+        "max_pages": max_pages,
         "pages": pages,
         "chunks": chunks,
         "skipped": {k: v for k, v in skipped.items() if v},  # only non-zero reasons
         "fetched": len(visited),
     }
+    if clamped:
+        summary["clamped"] = clamped
     if not pages:
         summary["note"] = "no pages ingested — check 'skipped' for why (e.g. site down, off-domain, or no extractable text)"
     _log.info("web crawl complete: %s", summary)

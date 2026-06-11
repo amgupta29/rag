@@ -172,8 +172,8 @@ def _console_section() -> str:
         </form>
         <form onsubmit="return runWeb(event)" class="flex gap-2">
           <input id="w-url" class="{inp} flex-1" placeholder="https://site to crawl" required/>
-          <input id="w-depth" type="number" min="0" class="{inp} w-24" placeholder="depth" title="crawl depth (blank → default 2)"/>
-          <input id="w-pages" type="number" min="1" class="{inp} w-24" placeholder="pages" title="max pages (blank → default 100)"/>
+          <input id="w-depth" type="number" min="0" class="{inp} w-24" placeholder="depth" title="crawl depth (blank → 2; clamped to the server ceiling)"/>
+          <input id="w-pages" type="number" min="1" class="{inp} w-24" placeholder="pages" title="max pages (blank → 100; clamped to the server ceiling)"/>
           <button class="{btn}">Crawl</button>
         </form>
         <form onsubmit="return runText(event)" class="flex gap-2">

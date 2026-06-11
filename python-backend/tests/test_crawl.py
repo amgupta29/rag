@@ -67,6 +67,23 @@ async def test_crawl_follows_same_domain_respects_max_pages():
 
 
 @pytest.mark.asyncio
+async def test_crawl_clamps_to_ceilings():
+    client = AsyncMock()
+    client.get = AsyncMock(return_value=_Resp("<p>x</p>"))
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch.object(crawl, "_DEPTH_CEILING", 3), patch.object(crawl, "_PAGES_CEILING", 10), \
+         patch.object(crawl.httpx, "AsyncClient", return_value=client), \
+         patch.object(crawl, "ingest_text", new=AsyncMock(return_value={"chunks": 1})), \
+         patch.object(crawl.trafilatura, "extract", side_effect=lambda html, **k: "t"):
+        result = await crawl.crawl_and_ingest("https://x.com", max_depth=99, max_pages=99999)
+
+    assert result["depth"] == 3 and result["max_pages"] == 10
+    assert "max_depth" in result["clamped"] and "max_pages" in result["clamped"]
+
+
+@pytest.mark.asyncio
 async def test_crawl_reports_skip_reasons():
     client = AsyncMock()
     client.get = AsyncMock(return_value=_Resp("<p>x</p>", status=503))

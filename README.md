@@ -238,6 +238,8 @@ The volume `backend_data` survives `docker compose down` — data is only lost w
 | `CHUNK_SIZE` | `1024` | Words per chunk (ingestion) |
 | `CHUNK_OVERLAP` | `128` | Overlap between chunks |
 | `EMBED_CONCURRENCY` | `5` | Parallel Gemini embed calls during ingestion |
+| `WEB_CRAWL_MAX_DEPTH` / `WEB_CRAWL_MAX_PAGES` | `2` / `100` | Crawl defaults when a request omits them |
+| `WEB_CRAWL_DEPTH_CEILING` / `WEB_CRAWL_PAGES_CEILING` | `5` / `500` | Hard caps — requests above these are clamped down |
 | `EVAL_ENABLED` | `true` | Run the in-process faithfulness evaluator |
 | `EVAL_DAILY_HOUR` | `3` | Hour (UTC) for the daily eval run; blank → use the interval below |
 | `EVAL_INTERVAL_MINUTES` | `60` | Eval interval when `EVAL_DAILY_HOUR` is blank |
