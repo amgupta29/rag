@@ -4,6 +4,9 @@ from fastapi import FastAPI
 
 logging.basicConfig(level=logging.INFO)
 
+from app.observability.log_buffer import install as install_log_buffer
+install_log_buffer()
+
 from app.observability.log_store import init_db
 from app.core.evaluator import start_scheduler, stop_scheduler
 from app.api.query import router as query_router

@@ -138,6 +138,18 @@ def _section(title: str) -> str:
     return f'<h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mt-8 mb-3">{title}</h2>'
 
 
+def _logs_panel() -> str:
+    return (
+        '<details id="logs-details" class="mb-6">'
+        '<summary class="cursor-pointer text-sm font-semibold text-gray-700 uppercase tracking-wide select-none">'
+        'Live logs <span class="text-xs font-normal text-gray-400 normal-case">— backend output, streams while open (watch a crawl here)</span>'
+        '</summary>'
+        '<pre id="logtail" class="mt-2 bg-gray-900 text-green-300 text-xs rounded-lg p-3 h-56 overflow-auto whitespace-pre-wrap" '
+        'style="font-family:var(--font-mono,monospace)">(open to start streaming…)</pre>'
+        '</details>'
+    )
+
+
 def _health_strip(services: list[dict], documents, total: int, pending: int) -> str:
     pills = "".join(
         '<span class="inline-flex items-center gap-1.5 text-xs text-gray-600">'
@@ -483,6 +495,9 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
     <!-- Compact health bar -->
     {_health_strip((system or {}).get("services", []), (system or {}).get("documents"), total, pending)}
 
+    <!-- Live logs -->
+    {_logs_panel()}
+
     <!-- Evaluation -->
     {_section("Evaluation")}
     {quality_summary}
@@ -526,6 +541,30 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
         setTimeout(function () {{ el.textContent = prev; }}, 1600);
       }});
     }}
+    // Live log tail — poll /logs only while the panel is open.
+    var _logSeq = 0, _logTimer = null;
+    async function _pollLogs() {{
+      try {{
+        var r = await fetch('/logs?after=' + _logSeq);
+        var d = await r.json();
+        _logSeq = d.seq;
+        if (d.lines && d.lines.length) {{
+          var el = document.getElementById('logtail');
+          if (el.textContent.indexOf('(open') === 0) el.textContent = '';
+          el.textContent += d.lines.join('\\n') + '\\n';
+          el.scrollTop = el.scrollHeight;
+        }}
+      }} catch (e) {{}}
+    }}
+    (function () {{
+      var d = document.getElementById('logs-details');
+      if (!d) return;
+      d.addEventListener('toggle', function () {{
+        if (d.open) {{ _pollLogs(); _logTimer = setInterval(_pollLogs, 1500); }}
+        else {{ clearInterval(_logTimer); _logTimer = null; }}
+      }});
+    }})();
+
     // Soft auto-refresh: only reload while the console output is untouched,
     // so an in-progress query/result is never wiped out.
     setInterval(function () {{

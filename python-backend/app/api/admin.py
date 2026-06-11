@@ -13,6 +13,7 @@ from pydantic import BaseModel
 import os
 
 from app.core.tools import purge_points_after, list_documents
+from app.observability.log_buffer import tail as tail_logs
 from app.observability.log_store import (
     count_queries_after, delete_queries_after, fetch_all_results,
 )
@@ -32,6 +33,12 @@ class PurgeRequest(BaseModel):
     after: str            # ISO-8601 timestamp; delete records created strictly after this
     dry_run: bool = True  # default safe: report counts without deleting
     scope: str = "both"   # "both" | "vectors" | "queries" — guard against nuking vectors when you meant queries
+
+
+@router.get("/logs")
+async def logs(after: int = 0) -> dict:
+    """Tail of the backend log buffer since sequence `after` (for the dashboard)."""
+    return tail_logs(after)
 
 
 @router.get("/data/checkpoint", dependencies=[Depends(_verify_key)])

@@ -106,6 +106,8 @@ async def crawl_and_ingest(
                 )
                 pages += 1
                 chunks += result.get("chunks", 0)
+                _log.info("crawl %s: %d/%d pages (%d queued) ← %s",
+                          root_domain, pages, max_pages, len(queue), url[-60:])
             else:
                 skipped["no_text"] += 1
 
