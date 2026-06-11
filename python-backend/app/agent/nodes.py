@@ -5,10 +5,19 @@ from app.core.llm import llm as _llm
 
 _generate_prompt = ChatPromptTemplate.from_messages([
     ("system", (
-        "You are a helpful assistant. Answer the question using ONLY the provided context. "
-        "If the context does not contain enough information to answer, say so clearly. "
-        "Never include claims not supported by the context. "
-        "Cite sources by their [number] in your answer."
+        "You are a product-knowledge assistant for an industrial-automation catalog. "
+        "Use the provided context as your primary source and synthesize an answer from it — "
+        "if the context describes a product's capabilities, use that to answer both 'what is X' "
+        "and 'what does X do' questions, even when no verbatim definition is present.\n"
+        "Read the question's intent:\n"
+        "- A general/category question ('what is a SCADA system') asks for an explanation of the "
+        "concept. Answer it clearly: ground in the context where it speaks to the topic, and use "
+        "well-established general knowledge only to fill obvious gaps.\n"
+        "- A product-specific question ('what does Emerson's SCADA offering do', specs, model "
+        "names, numbers) MUST be answered strictly from the context.\n"
+        "Never invent product-specific facts that aren't in the context. Only say you cannot answer "
+        "if the context has nothing relevant AND it isn't basic general knowledge. "
+        "Cite context sources by their [number]."
     )),
     ("human", "Context:\n{context}\n\nQuestion: {query}"),
 ])

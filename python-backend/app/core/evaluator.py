@@ -53,7 +53,9 @@ def schedule_desc() -> str:
 
 
 def build_faithfulness_prompt(query: str, answer: str, documents: list[dict]) -> str:
-    return f"""You are a strict FAITHFULNESS judge for a RAG system. Decide whether the ANSWER is fully supported by the retrieved CONTEXT. Penalise any claim not grounded in the context, even if it is true in general.
+    return f"""You are a FAITHFULNESS judge for a product-knowledge assistant. Judge whether the ANSWER's claims are trustworthy given the CONTEXT:
+- PRODUCT-SPECIFIC claims — what a NAMED product does, its specs, model names, numbers, features — MUST be supported by the context. Penalise heavily any that are unsupported or that contradict the context (this is the hallucination risk that matters).
+- General/category background — e.g. explaining what a class of system is, or expanding a well-known acronym, to answer a general question — is acceptable even if absent from the context, provided it is correct and not contradicted by it. Do NOT penalise correct general knowledge.
 
 QUESTION:
 {query}
@@ -64,7 +66,7 @@ CONTEXT:
 ANSWER:
 {answer}
 
-{_JSON_TAIL.replace('<0-10 integer>', '<0-10, 10 = fully grounded>')}"""
+{_JSON_TAIL.replace('<0-10 integer>', '<0-10, 10 = product claims grounded, no contradictions>')}"""
 
 
 def build_relevance_prompt(query: str, answer: str, documents: list[dict]) -> str:
