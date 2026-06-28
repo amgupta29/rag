@@ -540,19 +540,31 @@ def render_dashboard(rows: list[dict], verdict_filter: str = "", system: dict | 
     {_logs_panel()}
 
     <!-- Evaluation -->
-    {_section("Evaluation")}
-    {quality_summary}
-    {metric_panel}
+    <details open class="mt-8">
+      <summary class="cursor-pointer text-sm font-semibold text-gray-700 uppercase tracking-wide select-none">Evaluation</summary>
+      <div class="mt-3">
+        {quality_summary}
+        {metric_panel}
+      </div>
+    </details>
 
     <!-- Console -->
-    {_section("Console")}
-    {_console_section()}
+    <details open class="mt-8">
+      <summary class="cursor-pointer text-sm font-semibold text-gray-700 uppercase tracking-wide select-none">Console</summary>
+      <div class="mt-3">
+        {_console_section()}
+      </div>
+    </details>
 
     <!-- Query log -->
-    {_section("Query log")}
-    {filter_bar}
-    {table_html}
-    {row_count_note}
+    <details open class="mt-8">
+      <summary class="cursor-pointer text-sm font-semibold text-gray-700 uppercase tracking-wide select-none">Query log</summary>
+      <div class="mt-3">
+        {filter_bar}
+        {table_html}
+        {row_count_note}
+      </div>
+    </details>
 
     <!-- Docs (collapsible) -->
     {_docs_panel()}
