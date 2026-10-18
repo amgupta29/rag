@@ -3,6 +3,13 @@
 Running log of functional issues, root causes, and planned improvements.
 Ordered by discovery date, newest first.
 
+## Releases
+
+One line per tag. Versions are tags in this repo, not folder copies.
+
+- **v0.2** — 2026-06-28 — pure LangGraph (n8n removed), Langfuse tracing, isolated `rag-net` stack, crawl survey mode, four-metric evaluator, dashboard with embedded docs.
+- **v0.1** — 2026-06-09 — n8n + LangGraph RAG system (from the archived `langrapgh-rag_v0.1` repo).
+
 ---
 
 ## 2026-06-11 — Evaluation beyond faithfulness
