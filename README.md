@@ -2,6 +2,17 @@
 
 Retrieval-augmented generation backend with PDF ingestion, live faithfulness evaluation, and a built-in query log dashboard.
 
+**The problem it targets:** product-specification Q&A over a crawled website. The hard failure there is not hallucination but *mis-attribution*: an answer that is grounded in the retrieved text but assigns a spec to the wrong product, because one chunk mixed two products. A plain faithfulness check passes those answers.
+
+**What is in it:**
+
+- **Eval first.** Every live query is scored by an LLM judge on four metrics in parallel: faithfulness, relevance, context (retrieval quality) and attribution (is each spec tied to the right product). A query passes only if all four reach `EVAL_PASS_THRESHOLD`. Scores show as chips on the dashboard.
+- **Deterministic counterweight to judge noise.** A golden regression suite (`python-backend/tests/test_golden.py`) checks `expect_contains` and `expect_not_contains` per question, so cross-product contamination fails a test instead of depending on a judge score.
+- **Hybrid retrieval.** Dense Qdrant search fused with IDF keyword re-ranking through reciprocal rank fusion (`HYBRID_SEARCH`).
+- **Provider-agnostic generation.** The LLM is selected by config (`google_genai`, `anthropic`, `openai`, `groq`) through `init_chat_model`; the judge reuses the same path.
+- **Ingestion with limits.** PDF/text upload and a BFS same-domain web crawler with hard depth/page ceilings, a survey mode to size a section before ingesting it, and retrying embeddings so one transient error does not abort a crawl.
+- **Tracing.** Langfuse traces per query (graph nodes, latency, token cost).
+
 - **LangGraph / FastAPI** (`python-backend`) is the primary interface — query, PDF/text ingestion, retrieval, and answer generation all run here
 - **Qdrant** stores 768-dimensional vector embeddings
 - **Gemini** provides embeddings (`gemini-embedding-001`) and LLM responses (`gemini-2.5-flash`)
